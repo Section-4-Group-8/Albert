@@ -46,3 +46,9 @@ app.get('/api/impact-locations', async (_req, res) => {
 app.listen(port, () => {
   console.log(`SRCA server listening on port ${port}`);
 });
+app.get('/about', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'about.html'));
+});
+app.get('/work/basic-human-needs', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'basic-human-needs.html'));
+});
