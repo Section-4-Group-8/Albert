@@ -12,3 +12,6 @@ app.listen(port, () => {
 app.get('/about', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'about.html'));
 });
+app.get('/work/basic-human-needs', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'basic-human-needs.html'));
+});
