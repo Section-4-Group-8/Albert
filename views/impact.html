@@ -1,0 +1,50 @@
+  <main id="main-content" class="map-page" tabindex="-1">
+    <div class="container">
+      <h1>Impact map</h1>
+      <p class="map-intro">Explore projects and businesses across the Solomon Islands. Select a pin or a location from the list to see its story.</p>
+      <p id="map-demo" class="map-demo" hidden>Preview data. Locations and stories are examples, and photos are illustrative.</p>
+
+      <div class="map-layout">
+        <section class="map-panel" aria-label="Solomon Islands map">
+          <div class="map-frame">
+            <div id="map-viewport" tabindex="0" role="region" aria-label="Interactive map" aria-describedby="map-controls-help">
+              <svg id="map-geography" aria-hidden="true" focusable="false"></svg>
+              <div id="map-pins" role="group" aria-label="Map pins"></div>
+            </div>
+            <p class="map-country" aria-hidden="true">Solomon Islands</p>
+            <div class="map-tools" aria-label="Map controls" role="group">
+              <button type="button" id="map-in" aria-label="Zoom in">+</button>
+              <button type="button" id="map-out" aria-label="Zoom out">−</button>
+              <button type="button" id="map-reset">Reset view</button>
+            </div>
+          </div>
+          <div class="map-caption">
+            <p id="map-controls-help">Drag to pan. Use + and − to zoom, or the arrow keys to pan with the map focused.</p>
+            <span>Map data <a href="https://code.highcharts.com/mapdata/countries/sb/sb-all.geo.json">Highsoft</a> / <a href="https://www.naturalearthdata.com/">Natural Earth</a></span>
+          </div>
+        </section>
+
+        <section class="map-directory" aria-labelledby="location-heading">
+          <h2 id="location-heading">Locations</h2>
+          <label for="location-filter">Show</label>
+          <select id="location-filter">
+            <option value="all">All locations</option>
+            <option value="project">Projects</option>
+            <option value="business">Businesses</option>
+          </select>
+          <p id="location-status" role="status">Loading locations…</p>
+          <ul id="location-list"></ul>
+          <article id="location-detail" aria-live="polite" tabindex="-1" hidden>
+            <img id="location-photo" alt="">
+            <div class="location-copy">
+              <p id="location-type"></p>
+              <h3 id="location-name"></h3>
+              <p id="location-place"></p>
+              <p id="location-description"></p>
+            </div>
+          </article>
+        </section>
+      </div>
+      <noscript><p>Enable JavaScript to explore the map and its locations.</p></noscript>
+    </div>
+  </main>
