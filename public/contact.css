@@ -1,57 +1,66 @@
-<main id="main-content" class="contact-page" tabindex="-1">
-  <section class="contact-hero" aria-labelledby="contact-title">
-    <div class="container">
-      <nav class="contact-breadcrumb" aria-label="Breadcrumb">
-        <a href="/">Home</a><span aria-hidden="true">/</span><span aria-current="page">Contact</span>
-      </nav>
-      <h1 id="contact-title">Contact</h1>
-      <p>Get in touch with Solomon Rise &amp; Care Association in Honiara, Solomon Islands.</p>
-    </div>
-  </section>
+.contact-hero {
+  padding-block: 12px 40px;
+  background: var(--sand);
+}
 
-  <div class="container contact-content">
-    <!-- Contact information from the SRCA company profile, pages 1 and 3. -->
-    <div class="contact-grid">
-      <section class="contact-panel" aria-labelledby="contact-direct">
-        <h2 id="contact-direct">Email or call</h2>
-        <dl class="contact-directory">
-          <div>
-            <dt>Email</dt>
-            <dd><a href="mailto:solomonriseandcare@gmail.com">solomonriseandcare@gmail.com</a></dd>
-          </div>
-          <div>
-            <dt>Phone</dt>
-            <dd><a href="tel:+6777150132">+677 715 0132</a></dd>
-            <dd><a href="tel:+6777566868">+677 756 6868</a></dd>
-          </div>
-        </dl>
-      </section>
+.contact-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
 
-      <section class="contact-panel" aria-labelledby="contact-office">
-        <h2 id="contact-office">Office address</h2>
-        <address>
-          Unit F, ACE Compound<br>
-          Kukum Highway<br>
-          Honiara, Solomon Islands
-        </address>
-      </section>
+.contact-breadcrumb a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 
-      <section class="contact-panel" aria-labelledby="contact-mail">
-        <h2 id="contact-mail">Postal address</h2>
-        <address>
-          Solomon Rise &amp; Care Association<br>
-          PO Box 739<br>
-          Honiara, Solomon Islands
-        </address>
-      </section>
-    </div>
+.contact-breadcrumb [aria-current] { font-weight: 700; }
+.contact-hero p { max-width: 60ch; margin-top: 16px; }
+.contact-content { padding-block: 40px 48px; }
 
-    <section class="contact-inquiry" aria-labelledby="contact-inquiry-title">
-      <div>
-        <h2 id="contact-inquiry-title">Interested in working with SRCA?</h2>
-        <p>Find the inquiry form and ways to support SRCA or propose a partnership.</p>
-      </div>
-      <a class="button" href="/get-involved#inquiry-form">Get involved</a>
-    </section>
-  </div>
-</main>
+.contact-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.contact-panel {
+  padding: 24px;
+  border: 1px solid #d7cdbd;
+  border-top: 3px solid var(--green);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+.contact-panel h2 { font-size: 1.375rem; }
+.contact-panel address { margin-top: 16px; font-style: normal; }
+.contact-directory { margin: 16px 0 0; }
+.contact-directory dt { font-weight: 700; }
+.contact-directory dd { margin: 0; }
+.contact-directory > div + div { margin-top: 12px; }
+.contact-directory a { display: inline-flex; align-items: center; min-height: 44px; }
+
+.contact-inquiry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-top: 32px;
+  padding: 24px;
+  border-radius: var(--radius);
+  background: var(--sand);
+}
+
+.contact-inquiry h2 { font-size: 1.375rem; }
+.contact-inquiry p { margin-top: 8px; }
+.contact-inquiry .button { flex-shrink: 0; }
+
+@media (max-width: 760px) {
+  .contact-hero { padding-block: 8px 32px; }
+  .contact-content { padding-block: 24px 32px; }
+  .contact-grid { grid-template-columns: 1fr; gap: 16px; }
+  .contact-panel, .contact-inquiry { padding: 16px; }
+  .contact-inquiry { align-items: flex-start; flex-direction: column; gap: 16px; }
+}

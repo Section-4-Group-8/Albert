@@ -82,10 +82,12 @@ function creditMarkup(image) {
 function renderCards() {
   return profiles.map((profile, index) => `<li>
     <a class="profile-card" href="/businesses/${encodeURIComponent(profile.slug)}" aria-labelledby="profile-card-${index}">
-      ${imageMarkup(profile.image, { lazy: true, decorative: true })}
-      <div class="profile-card-copy">
+      <div class="profile-card-heading">
         <p class="profile-type">${escapeHtml(profile.type)}</p>
         <h2 id="profile-card-${index}">${escapeHtml(profile.name)}</h2>
+      </div>
+      ${imageMarkup(profile.image, { lazy: true, decorative: true })}
+      <div class="profile-card-copy">
         <p>${escapeHtml(profile.description)}</p>
         <span class="profile-card-link" aria-hidden="true">View profile</span>
       </div>
