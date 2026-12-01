@@ -1,69 +1,24 @@
-<main id="main-content" class="project-board" tabindex="-1" data-project-board>
+<main id="main-content" class="project-board" tabindex="-1">
   <section class="hero">
     <div class="container">
       <p class="eyebrow">University student teams</p>
       <h1>University project board</h1>
       <p class="project-intro">Choose an open problem and propose a solution that helps people in the Solomon Islands learn, earn, or grow.</p>
-      <p class="project-notice">Demo. These project briefs are examples. Use fictional team details. Applications and reviews stay in this browser, and funding releases are simulated.</p>
+      <a class="button" href="/university-projects/team">Apply or view your applications</a>
     </div>
   </section>
   <section class="container section-spacing" aria-labelledby="open-projects">
     <h2 id="open-projects">Open problems</h2>
-    <div class="project-grid">
-      <article class="pillar">
-        <h3>Café and shave ice pilot</h3>
-        <p>How could a locally run café offer affordable products and create entry-level jobs?</p>
-        <p>Test customer demand, compare locations, and draft a simple operating budget.</p>
-        <a class="text-link" href="#apply" data-project="cafe">Apply for the café pilot</a>
-      </article>
-      <article class="pillar">
-        <h3>Farming and local markets</h3>
-        <p>How could local growers and poultry producers reliably reach nearby buyers?</p>
-        <p>Map supply costs and buyer demand, then design a small production and sales pilot.</p>
-        <a class="text-link" href="#apply" data-project="farming">Apply for the farming pilot</a>
-      </article>
-      <article class="pillar">
-        <h3>Water station maintenance</h3>
-        <p>How could local crews record water station repairs where internet access is limited?</p>
-        <p>Prototype an offline checklist and test whether crews can use it on low-cost phones.</p>
-        <a class="text-link" href="#apply" data-project="water">Apply for the water project</a>
-      </article>
-    </div>
-    <p class="project-source">Example briefs draw on the November 2026 Solomon Rise &amp; Care briefing for BYU Information Systems, pp. 5, 7, and 9.</p>
+    {{opportunities}}
   </section>
   <section class="project-band">
-    <div class="container section-spacing project-columns">
-      <div>
-        <h2>From proposal to pilot</h2>
-        <ol class="project-steps">
-          <li><strong>Apply.</strong> Describe the people you would serve, your proposed solution, and how it could sustain itself.</li>
-          <li><strong>Rubric review.</strong> Reviewers score community impact, fit with local conditions, sustainability and jobs, and feasibility of SRCA support.</li>
-          <li><strong>Report at each milestone.</strong> Approved teams submit a progress report for their pilot plan, prototype, and final results. Reviewers record each funding release after accepting the report.</li>
-        </ol>
-        <a class="text-link" href="/admin/university-projects">Open reviewer demo</a>
-      </div>
-      <form class="project-form" id="apply">
-        <h2>Team application</h2>
-        <label>Open problem
-          <select name="project" required>
-            <option value="">Choose a project</option>
-            <option value="cafe">Café and shave ice pilot</option>
-            <option value="farming">Farming and local markets</option>
-            <option value="water">Water station maintenance</option>
-          </select>
-        </label>
-        <label>Team name <input name="team" required maxlength="80"></label>
-        <label>University <input name="university" required maxlength="100"></label>
-        <label>Proposal <textarea name="proposal" required maxlength="3000" rows="5" aria-describedby="proposal-help"></textarea></label>
-        <p id="proposal-help">Include the community need, local constraints, a budget estimate, and how you would measure results.</p>
-        <button class="button" type="submit">Save demo application</button>
-      </form>
+    <div class="container section-spacing">
+      <h2>From proposal to pilot</h2>
+      <ol class="project-steps">
+        <li><strong>Apply.</strong> Describe the community need, your proposed solution, and how it could sustain itself.</li>
+        <li><strong>Rubric review.</strong> SRCA reviewers score the proposal using the rubric for the opportunity.</li>
+        <li><strong>Report at each milestone.</strong> Approved teams submit a progress report for each milestone. Staff accept the reports and record funding releases.</li>
+      </ol>
     </div>
-  </section>
-  <section class="container section-spacing" id="team-applications">
-    <h2>Team applications and progress reports</h2>
-    <p class="project-status" role="status"></p>
-    <div id="project-records"></div>
-    <noscript><p>Enable JavaScript to try the demo application and review workflow.</p></noscript>
   </section>
 </main>

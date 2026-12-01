@@ -10,7 +10,7 @@
 .inquiry-form legend { margin-bottom: 12px; padding: 0; color: var(--green); font-weight: 700; }
 .inquiry-form label { display: block; font-weight: 700; }
 .inquiry-form label span, #inquiry-prompt { font-size: .875rem; font-weight: 400; }
-.inquiry-form :is(input, select, textarea) {
+.inquiry-form :is(input:not([type="checkbox"], [type="hidden"]), select, textarea) {
   display: block;
   width: 100%;
   min-height: 44px;
@@ -23,6 +23,10 @@
   font: inherit;
 }
 .inquiry-form textarea { resize: vertical; }
+.inquiry-form fieldset fieldset { margin: 16px 0; }
+.inquiry-form input[type="checkbox"] { margin-inline-end: .4rem; }
+.inquiry-consent { margin-top: 16px; }
+#giving-range { margin-bottom: 16px; }
 .inquiry-contact {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -30,7 +34,6 @@
   margin-block: 16px;
 }
 .inquiry-form .button { margin-top: 16px; border: 0; cursor: pointer; }
-#inquiry-status:not(:empty) { margin-top: 12px; font-weight: 700; }
 @media (max-width: 560px) {
   .inquiry-contact { grid-template-columns: 1fr; }
 }

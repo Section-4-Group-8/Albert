@@ -226,7 +226,6 @@ loadJson('/impact-map/coastline.json').then(({ features }) => {
 filter.disabled = true;
 loadJson('/api/impact-locations').then((data) => {
   locations = data.locations;
-  byId('map-demo').hidden = !data.demo;
   filter.disabled = false;
   filter.addEventListener('change', updateLocations);
   updateLocations();
