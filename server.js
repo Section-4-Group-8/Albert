@@ -1,8 +1,13 @@
 const express = require('express');
 const path = require('node:path');
-const { readFileSync, writeFileSync } = require('node:fs');
+const { existsSync, readFileSync, writeFileSync } = require('node:fs');
+const { loadEnvFile } = require('node:process');
+const { getPool } = require('./db');
 const getImpactLocations = require('./impact-locations');
 const { profiles, escapeHtml, renderCards, renderProfile } = require('./business-profiles');
+
+const envFile = path.join(__dirname, '.env');
+if (existsSync(envFile)) loadEnvFile(envFile);
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
@@ -119,6 +124,17 @@ app.get('/work/basic-human-needs', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'basic-human-needs.html'));
 });
 
+async function checkDatabaseConnection() {
+  if (!process.env.PGHOST) return;
+
+  try {
+    const { rows } = await getPool().query('SELECT current_database() AS database');
+    console.log('Connected to PostgreSQL database:', rows[0].database);
+  } catch (error) {
+    console.error('Database connection failed:', error.code || error.message);
+  }
+}
+
 function exportPreview(pageName, page) {
   const preview = page
     .replace(/((?:href|src)=")\/(?!\/)([^"]*)"/g, (attribute, prefix, target) => {
@@ -141,5 +157,6 @@ if (process.argv.includes('--export-accountability')) {
 } else {
   app.listen(port, () => {
     console.log(`SRCA server listening on port ${port}`);
+    void checkDatabaseConnection();
   });
 }
