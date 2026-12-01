@@ -54,7 +54,9 @@ function renderPage(page, title, description, head = '') {
       .replace('{{university-projects-current}}', page === 'university-projects' ? ' aria-current="page"' : '')
       .replace('{{accountability-current}}', page === 'accountability' ? ' aria-current="page"' : ''),
     main: readView(page),
-    footer,
+    footer: page === 'contact'
+      ? footer.replace('<a href="/contact">', '<a href="/contact" aria-current="page">')
+      : footer,
   };
   return layout.replace(/{{(\w+)}}/g, (_, key) => values[key]);
 }
@@ -91,6 +93,10 @@ const workPage = renderPage('work', 'Our work | Solomon Rise &amp; Care Associat
   'Explore SRCA’s work in education, basic human needs, and job creation in the Solomon Islands.',
   '  <link rel="stylesheet" href="/our-work.css">');
 app.get('/work', (_req, res) => res.send(workPage));
+const contactPage = renderPage('contact', 'Contact | Solomon Rise &amp; Care Association',
+  'Find the phone numbers, email address, office address, and postal address for SRCA in Honiara.',
+  '  <link rel="stylesheet" href="/contact.css">');
+app.get('/contact', (_req, res) => res.send(contactPage));
 
 app.get('/api/impact-locations', async (_req, res) => {
   res.json(await getImpactLocations());
