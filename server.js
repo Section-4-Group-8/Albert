@@ -47,6 +47,7 @@ function renderPage(page, title, description, head = '') {
     head,
     header: header
       .replace('{{home-current}}', page === 'home' ? ' aria-current="page"' : '')
+      .replace('<a href="/work">', page === 'work' ? '<a href="/work" aria-current="page">' : '<a href="/work">')
       .replace('{{impact-current}}', page === 'impact' ? ' aria-current="page"' : '')
       .replace('{{businesses-current}}', page === 'businesses' ? ' aria-current="page"' : '')
       .replace('{{get-involved-current}}', page === 'get-involved' ? ' aria-current="page"' : '')
@@ -86,7 +87,10 @@ const projectReview = renderPage('university-project-review', 'Project applicati
   'Preview rubric scoring and milestone review for university projects.', projectBoardAssets);
 app.get('/university-projects', (_req, res) => res.send(projectBoard));
 app.get('/admin/university-projects', (_req, res) => res.send(projectReview));
-app.get('/work', (_req, res) => res.redirect('/work/basic-human-needs'));
+const workPage = renderPage('work', 'Our work | Solomon Rise &amp; Care Association',
+  'Explore SRCA’s work in education, basic human needs, and job creation in the Solomon Islands.',
+  '  <link rel="stylesheet" href="/our-work.css">');
+app.get('/work', (_req, res) => res.send(workPage));
 
 app.get('/api/impact-locations', async (_req, res) => {
   res.json(await getImpactLocations());
