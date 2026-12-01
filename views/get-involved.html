@@ -1,0 +1,48 @@
+<main id="main-content" class="inquiry-page" tabindex="-1">
+  <section class="hero">
+    <div class="container">
+      <h1>Get involved</h1>
+      <p>Tell Solomon Rise &amp; Care Association how you’d like to support or work with us.</p>
+    </div>
+  </section>
+  <section class="container section-spacing" aria-labelledby="inquiry-title">
+    <form id="inquiry-form" class="inquiry-form" method="post" aria-describedby="inquiry-preview">
+      <h2 id="inquiry-title">Contact inquiry</h2>
+      <p id="inquiry-preview">Form preview. Use sample details to try it. The form sends and saves nothing.</p>
+      <fieldset disabled>
+        <legend>Inquiry details</legend>
+        <label for="inquiry-type">I’m contacting SRCA as <span>(required)</span></label>
+        <select id="inquiry-type" name="type" required>
+          <option value="">Choose a type</option>
+          <option value="donor">Donor</option>
+          <option value="university">University</option>
+          <option value="business">Business</option>
+        </select>
+        <div class="inquiry-contact">
+          <div>
+            <label for="inquiry-name">Full name <span>(required)</span></label>
+            <input id="inquiry-name" name="name" autocomplete="name" maxlength="120" required>
+          </div>
+          <div>
+            <label for="inquiry-email">Email address <span>(required)</span></label>
+            <input id="inquiry-email" name="email" type="email" autocomplete="email" maxlength="254" required>
+          </div>
+          <div>
+            <label for="inquiry-phone">Phone <span>(optional)</span></label>
+            <input id="inquiry-phone" name="phone" type="tel" autocomplete="tel" maxlength="40">
+          </div>
+          <div>
+            <label for="inquiry-organization">Organization <span>(optional)</span></label>
+            <input id="inquiry-organization" name="organization" autocomplete="organization" maxlength="160">
+          </div>
+        </div>
+        <label for="inquiry-message">How would you like to get involved? <span>(required)</span></label>
+        <p id="inquiry-prompt">Share what you’re interested in and any questions for SRCA.</p>
+        <textarea id="inquiry-message" name="message" rows="5" maxlength="2000" aria-describedby="inquiry-prompt" required></textarea>
+        <button class="button" type="submit">Check example inquiry</button>
+        <p id="inquiry-status" role="status"></p>
+      </fieldset>
+      <noscript><p>Enable JavaScript to try the form preview.</p></noscript>
+    </form>
+  </section>
+</main>

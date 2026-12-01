@@ -1,0 +1,34 @@
+.business-page .hero h1 { max-width: none; }
+.business-intro { max-width: 65ch; margin-top: 16px; }
+.business-page .pillars { align-items: start; }
+.business-details summary { min-height: 44px; color: var(--ocean); cursor: pointer; }
+.business-details summary h3 { display: inline; }
+.business-details figure { margin-top: 12px; }
+.business-details img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  border-radius: var(--radius);
+}
+.business-details h4 { margin-block: 16px 0; }
+.business-profile dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 20px;
+  padding-block: 12px;
+  border-block: 1px solid rgb(24 50 71 / 25%);
+}
+.business-profile dt { font-size: .875rem; }
+.business-profile dd { margin: 0; font-weight: 700; }
+.business-profile label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.business-profile meter { display: block; width: 100%; height: 16px; margin-top: 4px; }
+.business-profile meter::-webkit-meter-bar { background: var(--white); }
+.business-profile meter::-webkit-meter-optimum-value { background: var(--green); }
+.business-profile meter::-moz-meter-bar { background: var(--green); }

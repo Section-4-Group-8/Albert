@@ -1,0 +1,43 @@
+.accountability .hero h1 { max-width: none; }
+.accountability-intro { max-width: 64ch; margin-top: 16px; }
+
+.spending-table {
+  width: 100%;
+  max-width: 760px;
+  margin-top: 16px;
+  border-collapse: collapse;
+}
+.spending-table caption { padding-bottom: 16px; text-align: start; }
+.spending-table th, .spending-table td {
+  padding: 12px clamp(8px, 2vw, 20px);
+  border-bottom: 1px solid var(--sand);
+  text-align: start;
+  vertical-align: top;
+}
+.spending-table thead { color: var(--white); background: var(--ocean); }
+
+.accountability-documents { background: var(--sand); }
+.accountability-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+}
+.accountability-grid h2 { margin-bottom: 20px; }
+.accountability-grid details {
+  margin-top: 12px;
+  padding-inline: 16px;
+  border-radius: var(--radius);
+  background: var(--white);
+}
+.accountability-grid summary {
+  min-height: 44px;
+  padding-block: 12px;
+  color: var(--ocean);
+  font-weight: 700;
+  cursor: pointer;
+}
+.accountability-grid details p { padding-bottom: 16px; }
+
+@media (max-width: 640px) {
+  .accountability-grid { grid-template-columns: 1fr; }
+}

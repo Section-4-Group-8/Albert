@@ -1,0 +1,41 @@
+.project-board .hero h1 { max-width: none; }
+.project-intro, .project-notice, .project-source { max-width: 70ch; margin-top: 16px; }
+.project-notice { padding: 12px 16px; border-inline-start: 4px solid var(--gold); background: var(--white); }
+.project-source { font-size: .875rem; }
+.project-grid, .project-columns { display: grid; gap: 24px; }
+.project-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 24px; }
+.project-grid .pillar { display: flex; flex-direction: column; }
+.project-grid .text-link { margin-top: auto; padding-top: 8px; }
+.project-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.project-band { background: var(--sand); }
+.project-steps { padding-inline-start: 24px; }
+.project-steps li + li { margin-top: 12px; }
+.project-form, .project-record {
+  display: grid;
+  gap: 12px;
+  padding: clamp(16px, 3vw, 24px);
+  border-radius: var(--radius);
+  background: var(--white);
+}
+.project-record { margin-top: 16px; border: 1px solid var(--sand); overflow-wrap: anywhere; }
+.project-record .project-form { padding: 16px; background: var(--sand); }
+.project-record details summary { cursor: pointer; min-height: 44px; }
+.project-record p { white-space: pre-wrap; }
+.project-form label { display: grid; gap: 4px; font-weight: 700; }
+.project-form :is(input, select, textarea) {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  color: var(--ink);
+  background: var(--white);
+  border: 1px solid var(--ocean);
+  border-radius: var(--radius);
+  font: inherit;
+  font-weight: 400;
+}
+.project-form button { justify-self: start; border: 0; cursor: pointer; }
+.project-status:not(:empty) { margin-block: 12px; color: var(--green); font-weight: 700; }
+.project-milestones { display: grid; gap: 16px; padding-inline-start: 24px; }
+@media (max-width: 760px) {
+  .project-grid, .project-columns { grid-template-columns: 1fr; }
+}
