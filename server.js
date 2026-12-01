@@ -2,6 +2,7 @@ const express = require('express');
 const path = require('node:path');
 const { readFileSync, writeFileSync } = require('node:fs');
 const getImpactLocations = require('./impact-locations');
+const { profiles, escapeHtml, renderCards, renderProfile } = require('./business-profiles');
 
 const app = express();
 const port = Number(process.env.PORT || 8080);
@@ -40,7 +41,7 @@ const layout = readView('layout');
 const header = readView('header');
 const footer = readView('footer');
 
-function renderPage(page, title, description, head = '') {
+function renderPage(page, title, description, head = '', main = readView(page)) {
   const values = {
     title,
     description,
@@ -49,11 +50,12 @@ function renderPage(page, title, description, head = '') {
       .replace('{{home-current}}', page === 'home' ? ' aria-current="page"' : '')
       .replace('<a href="/work">', page === 'work' ? '<a href="/work" aria-current="page">' : '<a href="/work">')
       .replace('{{impact-current}}', page === 'impact' ? ' aria-current="page"' : '')
-      .replace('{{businesses-current}}', page === 'businesses' ? ' aria-current="page"' : '')
+      .replace('{{businesses-current}}', page === 'businesses' ? ' aria-current="page"'
+        : page === 'business-profile' ? ' aria-current="location"' : '')
       .replace('{{get-involved-current}}', page === 'get-involved' ? ' aria-current="page"' : '')
       .replace('{{university-projects-current}}', page === 'university-projects' ? ' aria-current="page"' : '')
       .replace('{{accountability-current}}', page === 'accountability' ? ' aria-current="page"' : ''),
-    main: readView(page),
+    main,
     footer: page === 'contact'
       ? footer.replace('<a href="/contact">', '<a href="/contact" aria-current="page">')
       : footer,
@@ -70,9 +72,11 @@ const impactPage = renderPage('impact', 'Impact map | Solomon Rise &amp; Care As
 const accountabilityPage = renderPage('accountability', 'Accountability | Solomon Rise &amp; Care Association',
   'Learn how SRCA is funded, what its programs support, and what its reporting page will include.',
   '  <link rel="stylesheet" href="/accountability.css">');
-const businessesPage = renderPage('businesses', 'Our businesses | Solomon Rise &amp; Care Association',
-  'Explore sample SRCA business profiles, local jobs, and progress toward covering operating costs.',
-  '  <link rel="stylesheet" href="/businesses.css">');
+const businessAssets = '  <link rel="stylesheet" href="/businesses.css">';
+const businessesPage = renderPage('businesses', 'Our businesses and projects | Solomon Rise &amp; Care Association',
+  'Explore sample SRCA business and project profiles and their sustainability progress.', businessAssets,
+  readView('businesses').replace('{{profileCards}}', renderCards()));
+const profileTemplate = readView('business-profile');
 const inquiryPage = renderPage('get-involved', 'Get involved | Solomon Rise &amp; Care Association',
   'Preview the inquiry form for donors, universities, and businesses.',
   '  <link rel="stylesheet" href="/get-involved.css">\n  <script src="/get-involved.js" defer></script>');
@@ -81,6 +85,12 @@ app.get(['/', '/index.html'], (_req, res) => res.send(homePage));
 app.get('/impact', (_req, res) => res.send(impactPage));
 app.get('/accountability', (_req, res) => res.send(accountabilityPage));
 app.get('/businesses', (_req, res) => res.send(businessesPage));
+app.get('/businesses/:slug', (req, res) => {
+  const profile = profiles.find(item => item.slug === req.params.slug);
+  if (!profile) return res.status(404).send('Profile not found.');
+  return res.send(renderPage('business-profile', `${escapeHtml(profile.name)} | SRCA`,
+    escapeHtml(profile.description), businessAssets, renderProfile(profileTemplate, profile)));
+});
 app.get('/get-involved', (_req, res) => res.send(inquiryPage));
 const projectBoardAssets = '  <link rel="stylesheet" href="/university-projects.css">\n  <script src="/university-projects.js" defer></script>';
 const projectBoard = renderPage('university-projects', 'University project board | SRCA',

@@ -1,72 +1,18 @@
 <main id="main-content" class="business-page" tabindex="-1">
-  <section class="hero">
+  <section class="profiles-hero" aria-labelledby="profiles-title">
     <div class="container">
-      <p class="eyebrow">Illustrative profiles</p>
-      <h1>Our businesses</h1>
-      <p class="business-intro">See how each business creates local jobs and works toward covering its own operating costs. The profiles and figures below are fictional examples.</p>
+      <nav class="profiles-breadcrumb" aria-label="Breadcrumb">
+        <a href="/">Home</a><span aria-hidden="true">/</span><span aria-current="page">Businesses</span>
+      </nav>
+      <h1 id="profiles-title">Our businesses and projects</h1>
+      <p class="business-intro">Explore examples of how a business can cover its costs or a project can plan for ongoing local maintenance.</p>
+      <p class="profiles-example">Sample profiles and figures for demonstration.</p>
     </div>
   </section>
-  <section class="container section-spacing" aria-labelledby="business-profiles">
-    <h2 id="business-profiles">Business profiles</h2>
-    <p class="business-intro">Progress shows the share of monthly operating costs covered by sales. At 100%, sales cover those costs for the example month.</p>
-    <div class="pillars">
-      <article class="pillar business-profile" aria-labelledby="cafe-title">
-        <details class="business-details">
-          <summary><h3 id="cafe-title">Harbour Café &amp; Shave Ice</h3></summary>
-          <figure>
-            <img src="https://upload.wikimedia.org/wikipedia/commons/f/f6/Shavedice.jpg" width="3308" height="2069" loading="lazy" alt="A cup of colorful shave ice with flavored syrup.">
-            <figcaption>Illustrative photo by <a href="https://commons.wikimedia.org/wiki/File:Shavedice.jpg">Sean Loyless</a>, <a href="https://creativecommons.org/licenses/by/2.0/">CC BY 2.0</a>.</figcaption>
-          </figure>
-          <p>Serves snacks, drinks, and shave ice, and trains staff in food service and day-to-day shop operations.</p>
-          <h4>People involved</h4>
-          <p>A shift lead coaches five café staff in food preparation, customer service, and stocking. The team takes turns tracking daily sales and planning catering orders.</p>
-          <dl>
-            <div><dt>People employed</dt><dd>6</dd></div>
-            <div><dt>Start date</dt><dd><time datetime="2026-03">March 2026</time></dd></div>
-          </dl>
-          <label for="cafe-coverage">Operating costs covered <strong>75%</strong></label>
-          <meter id="cafe-coverage" min="0" max="100" value="75">75%</meter>
-          <p>Regular lunchtime sales cover most costs. The next step is building repeat catering orders.</p>
-        </details>
-      </article>
-      <article class="pillar business-profile" aria-labelledby="farm-title">
-        <details class="business-details">
-          <summary><h3 id="farm-title">Island Gardens &amp; Poultry</h3></summary>
-          <figure>
-            <img src="https://upload.wikimedia.org/wikipedia/commons/6/6a/Free-range-hens.jpg" width="550" height="375" loading="lazy" alt="Hens foraging outdoors.">
-            <figcaption>Illustrative photo via <a href="https://commons.wikimedia.org/wiki/File:Free-range-hens.jpg">Wikimedia Commons</a>, public domain.</figcaption>
-          </figure>
-          <p>Raises chickens and grows vegetables for sale to market vendors and small shops.</p>
-          <h4>People involved</h4>
-          <p>A farm coordinator works with four growers, three poultry attendants, and a market liaison who organizes deliveries and takes orders from vendors.</p>
-          <dl>
-            <div><dt>People employed</dt><dd>9</dd></div>
-            <div><dt>Start date</dt><dd><time datetime="2026-01">January 2026</time></dd></div>
-          </dl>
-          <label for="farm-coverage">Operating costs covered <strong>60%</strong></label>
-          <meter id="farm-coverage" min="0" max="100" value="60">60%</meter>
-          <p>Produce sales help pay for feed and supplies. The team is testing staggered planting to sell more consistently.</p>
-        </details>
-      </article>
-      <article class="pillar business-profile" aria-labelledby="workshop-title">
-        <details class="business-details">
-          <summary><h3 id="workshop-title">Community Repair Workshop</h3></summary>
-          <figure>
-            <img src="/assets/water-tank.webp" loading="lazy" alt="A blue water tank beside a timber home.">
-            <figcaption>Illustrative example of the equipment the workshop services.</figcaption>
-          </figure>
-          <p>Repairs water tanks, pumps, and household equipment, and trains apprentices alongside local technicians.</p>
-          <h4>People involved</h4>
-          <p>Two technicians mentor two apprentices. Together they inspect pumps and tanks, explain repair options to customers, and record the parts used on each job.</p>
-          <dl>
-            <div><dt>People employed</dt><dd>4</dd></div>
-            <div><dt>Start date</dt><dd><time datetime="2026-06">June 2026</time></dd></div>
-          </dl>
-          <label for="workshop-coverage">Operating costs covered <strong>40%</strong></label>
-          <meter id="workshop-coverage" min="0" max="100" value="40">40%</meter>
-          <p>Repair fees cover part of the monthly costs. The workshop plans to offer scheduled maintenance to nearby customers.</p>
-        </details>
-      </article>
-    </div>
-  </section>
+
+  <div class="container profiles-section">
+    <ul class="profiles-grid" aria-label="Business and project profiles">
+      {{profileCards}}
+    </ul>
+  </div>
 </main>

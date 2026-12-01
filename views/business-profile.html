@@ -1,0 +1,43 @@
+<main id="main-content" class="business-page" tabindex="-1">
+  <section class="profiles-hero" aria-labelledby="profile-title">
+    <div class="container">
+      <nav class="profiles-breadcrumb" aria-label="Breadcrumb">
+        <a href="/">Home</a><span aria-hidden="true">/</span>
+        <a href="/businesses">Businesses</a><span aria-hidden="true">/</span>
+        <span aria-current="page">{{name}}</span>
+      </nav>
+      <div class="profile-hero-grid">
+        <div>
+          <p class="profile-type">{{type}}</p>
+          <h1 id="profile-title">{{name}}</h1>
+          <p class="business-intro">{{description}}</p>
+          <p class="profiles-example">Sample profile. Details and figures are illustrative.</p>
+        </div>
+        <figure class="profile-photo">
+          {{image}}
+          <figcaption>{{credit}}</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <div class="container profiles-section profile-detail-grid">
+    <section class="profile-detail" aria-labelledby="profile-team-title">
+      <h2 id="profile-team-title">People and operations</h2>
+      <p>{{team}}</p>
+      <dl class="profile-facts">
+        <div><dt>Started</dt><dd><time datetime="{{started}}">{{startedLabel}}</time></dd></div>
+        {{people}}
+      </dl>
+    </section>
+    <section class="profile-detail profile-progress" aria-labelledby="profile-progress-title">
+      <h2 id="profile-progress-title">Sustainability progress</h2>
+      <div class="profile-progress-label" id="profile-meter-label">
+        <span>{{progressLabel}}</span><strong>{{progressDisplay}}</strong>
+      </div>
+      <meter aria-labelledby="profile-meter-label" min="0" max="{{progressMax}}" value="{{progressValue}}">{{progressDisplay}}</meter>
+      <p>{{progressDetail}}</p>
+      <p class="profile-metric-note">{{metricExplanation}}</p>
+    </section>
+  </div>
+</main>
