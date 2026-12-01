@@ -1,5 +1,5 @@
-<main id="main-content" class="work-overview" tabindex="-1">
-  <section class="work-overview-hero" aria-labelledby="work-title">
+<main id="main-content" class="work-overview" tabindex="-1" aria-labelledby="work-title">
+  <section class="work-overview-hero">
     <div class="container">
       <nav class="work-overview-breadcrumb" aria-label="Breadcrumb">
         <a href="/">Home</a>
@@ -7,45 +7,57 @@
         <span aria-current="page">Our work</span>
       </nav>
       <h1 id="work-title">Our work</h1>
-      <p>Explore how SRCA helps families in the Solomon Islands stay in school, meet basic needs, and earn a living.</p>
+      <p>Three pillars guide how SRCA helps families in the Solomon Islands stay in school, meet basic needs, and earn a living.</p>
     </div>
   </section>
 
   <div class="container work-overview-content">
-    <ul class="work-overview-grid" aria-label="SRCA’s three pillars">
+    <ul class="work-overview-grid" role="list" aria-label="SRCA’s three pillars">
       <li>
-        <a class="work-overview-card" href="/work/education" aria-labelledby="work-education-title"
-          aria-describedby="work-education-description">
-          <img src="/assets/srca-classroom-supplies.webp" width="672" height="460"
-            alt="Books and backpacks sit on a bench beside classroom windows.">
-          <div class="work-overview-card-copy">
+        <a class="work-overview-card work-column-education" href="/work/education"
+          aria-labelledby="work-education-title" aria-describedby="work-education-description">
+          <div class="work-column-capital">
             <h2 id="work-education-title">Education</h2>
+          </div>
+          <div class="work-column-shaft">
+            <img src="/assets/srca-classroom-supplies.webp" width="672" height="460"
+              alt="Books and backpacks on a bench beside classroom windows.">
             <p id="work-education-description">We help families cover school fees and provide students with uniforms, books, supplies, and mentoring.</p>
-            <span class="work-overview-card-action" aria-hidden="true">Explore education</span>
+          </div>
+          <div class="work-column-base">
+            <span class="work-column-link" aria-hidden="true">Explore education</span>
           </div>
         </a>
       </li>
       <li>
-        <a class="work-overview-card" href="/work/basic-human-needs" aria-labelledby="work-needs-title"
-          aria-describedby="work-needs-description">
-          <img src="/assets/srca-water-tank.webp" width="940" height="660"
-            alt="A household water tank stands on a block foundation beside a home.">
-          <div class="work-overview-card-copy">
+        <a class="work-overview-card work-column-needs" href="/work/basic-human-needs"
+          aria-labelledby="work-needs-title" aria-describedby="work-needs-description">
+          <div class="work-column-capital">
             <h2 id="work-needs-title">Basic human needs</h2>
-            <p id="work-needs-description">Local crews install water and sanitation facilities and repair homes. SRCA also provides food support to families in need.</p>
-            <span class="work-overview-card-action" aria-hidden="true">Explore basic human needs</span>
+          </div>
+          <div class="work-column-shaft">
+            <img src="/assets/srca-water-tank.webp" width="940" height="660"
+              alt="A household water tank on a block foundation beside a home.">
+            <p id="work-needs-description">We install water and sanitation facilities, repair homes, and provide food support to families in need.</p>
+          </div>
+          <div class="work-column-base">
+            <span class="work-column-link" aria-hidden="true">Explore basic human needs</span>
           </div>
         </a>
       </li>
       <li>
-        <a class="work-overview-card" href="/work/job-creation" aria-labelledby="work-jobs-title"
-          aria-describedby="work-jobs-description">
-          <img src="/assets/srca-business-workshop.webp" width="960" height="660"
-            alt="Adults gather around tables during a small-business class.">
-          <div class="work-overview-card-copy">
+        <a class="work-overview-card work-column-jobs" href="/work/job-creation"
+          aria-labelledby="work-jobs-title" aria-describedby="work-jobs-description">
+          <div class="work-column-capital">
             <h2 id="work-jobs-title">Job creation</h2>
+          </div>
+          <div class="work-column-shaft">
+            <img src="/assets/srca-business-workshop.webp" width="960" height="660"
+              alt="Adults gathered around tables during a small-business class.">
             <p id="work-jobs-description">We create paid local jobs so people can gain work experience and build the skills to run a business of their own.</p>
-            <span class="work-overview-card-action" aria-hidden="true">Explore job creation</span>
+          </div>
+          <div class="work-column-base">
+            <span class="work-column-link" aria-hidden="true">Explore job creation</span>
           </div>
         </a>
       </li>
