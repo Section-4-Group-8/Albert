@@ -90,10 +90,10 @@ function contactInfo(content) {
   return { email, phones, office: address(info.officeAddress), mail: address(info.postalAddress) };
 }
 
-async function editorialPage(slug, html, { results = false, pillar = null, contact = false } = {}) {
+async function editorialPage(slug, html, { results = false, pillar = null, contact = false, preview } = {}) {
   try {
     const [sections, resultContent, labels, contactSections] = await Promise.all([
-      publishedSections(slug),
+      preview ? new Map(preview.sections) : publishedSections(slug),
       results ? fieldResults(pillar) : '',
       slug === 'work' || slug === 'home' ? getPool().query('SELECT pillar_code, label FROM pillar') : { rows: [] },
       contact && slug !== 'contact' ? publishedSections('contact') : null,
@@ -128,22 +128,48 @@ async function editorialPage(slug, html, { results = false, pillar = null, conta
       sections.delete('about-contact');
     }
     const pillarNames = new Map(labels.rows.map(row => [row.pillar_code, row.label]));
-    const withEditorial = applySections(html, sections, renderers);
+    const withEditorial = applySections(html, sections, renderers, preview?.decorate);
     return withEditorial.replace('<!--field-results-->', () => resultContent)
       .replace(/<!--pillar:(\w+)-->(.*?)<!--\/pillar-->/g, (_, code, original) => (
         pillarNames.has(code) ? escapeHtml(pillarNames.get(code)) : original
       ));
   } catch (error) {
+    if (preview) throw error;
     logServerError(error, 'Published content temporarily unavailable:');
     return html;
   }
 }
 
-app.get(['/', '/index.html'], async (_req, res) => {
-  const body = await editorialPage('home', readView('home'), { results: true });
-  res.send(renderPage('home', 'Solomon Rise &amp; Care Association',
-    'Solomon Rise &amp; Care Association helps families in the Solomon Islands access education, clean water, safe shelter, and local jobs.', '', body));
-});
+const editorialSources = {
+  home: { title: 'Solomon Rise &amp; Care Association', description: 'Solomon Rise &amp; Care Association helps families in the Solomon Islands access education, clean water, safe shelter, and local jobs.', results: true },
+  work: { title: 'Our work | Solomon Rise &amp; Care Association', description: 'Explore the three pillars of SRCA’s work in the Solomon Islands.', css: 'our-work' },
+  contact: { title: 'Contact | Solomon Rise &amp; Care Association', description: 'Find the phone numbers, email, and addresses for SRCA in Honiara.', css: 'contact', contact: true },
+  accountability: { title: 'Accountability | Solomon Rise &amp; Care Association', description: 'Learn how SRCA is funded and how it reports to donors and authorities.', css: 'accountability', results: true },
+  about: { standalone: true, contact: true },
+  education: { standalone: true, results: true, pillar: 'education' },
+  'basic-human-needs': { standalone: true, results: true, pillar: 'basic_human_needs' },
+  'job-creation': { standalone: true, results: true, pillar: 'job_creation' },
+};
+for (const [slug, source] of Object.entries(editorialSources)) {
+  source.template = source.standalone ? readFileSync(path.join(publicDirectory, slug + '.html'), 'utf8') : readView(slug);
+}
+
+async function renderEditorial(slug, preview) {
+  const source = editorialSources[slug];
+  if (!source) throw httpError(404, 'Page not found.');
+  const body = await editorialPage(slug, source.template, { ...source, preview });
+  return source.standalone ? body : renderPage(slug, source.title, source.description, source.css ? styles(source.css) : '', body);
+}
+
+async function renderCmsPage(page, preview) {
+  if (!page.business) return renderEditorial(page.slug, preview);
+  const [live] = await businesses(page.business.initiative_id);
+  const profile = live || page.business;
+  const body = await renderProfile(readView('business-profile'), profile, preview);
+  return renderPage('business-profile', escapeHtml(profile.name) + ' | SRCA', escapeHtml(profile.description), styles('businesses'), body);
+}
+
+app.get(['/', '/index.html'], async (_req, res) => res.send(await renderEditorial('home')));
 
 app.get('/impact', (_req, res) => {
   res.send(renderPage('impact', 'Impact map | Solomon Rise &amp; Care Association',
@@ -153,11 +179,7 @@ app.get('/api/impact-locations', async (_req, res) => {
   res.set('Cache-Control', 'no-store').json(await getImpactLocations());
 });
 
-app.get('/accountability', async (_req, res) => {
-  const body = await editorialPage('accountability', readView('accountability'), { results: true });
-  res.send(renderPage('accountability', 'Accountability | Solomon Rise &amp; Care Association',
-    'Learn how SRCA is funded and how it reports to donors and authorities.', styles('accountability'), body));
-});
+app.get('/accountability', async (_req, res) => res.send(await renderEditorial('accountability')));
 
 app.get('/businesses', async (_req, res) => {
   const rendered = await cards();
@@ -194,29 +216,15 @@ app.get('/get-involved/received', (_req, res) => {
     '<main id="main-content" class="container section-spacing"><h1>Inquiry received</h1><p>SRCA can contact you using the details you provided.</p><p><a href="/">Return home</a></p></main>'));
 });
 
-app.get('/work', async (_req, res) => {
-  const body = await editorialPage('work', readView('work'));
-  res.send(renderPage('work', 'Our work | Solomon Rise &amp; Care Association',
-    'Explore the three pillars of SRCA’s work in the Solomon Islands.', styles('our-work'), body));
-});
-app.get('/contact', async (_req, res) => {
-  const body = await editorialPage('contact', readView('contact'), { contact: true });
-  res.send(renderPage('contact', 'Contact | Solomon Rise &amp; Care Association',
-    'Find the phone numbers, email, and addresses for SRCA in Honiara.', styles('contact'), body));
-});
-
-for (const [page, pillar] of Object.entries({
-  about: null, education: 'education', 'basic-human-needs': 'basic_human_needs', 'job-creation': 'job_creation',
-})) {
-  const html = readFileSync(path.join(publicDirectory, page + '.html'), 'utf8');
-  app.get(canonicalPages[page], async (_req, res) => {
-    res.send(await editorialPage(page, html, { pillar, results: Boolean(pillar), contact: page === 'about' }));
-  });
+app.get('/work', async (_req, res) => res.send(await renderEditorial('work')));
+app.get('/contact', async (_req, res) => res.send(await renderEditorial('contact')));
+for (const slug of ['about', 'education', 'basic-human-needs', 'job-creation']) {
+  app.get(canonicalPages[slug], async (_req, res) => res.send(await renderEditorial(slug)));
 }
 
 registerAdminRoutes(app, layout);
 registerFieldApp(app, { readView, layout });
-registerCmsRoutes(app, layout);
+registerCmsRoutes(app, layout, renderCmsPage);
 registerUniversityRoutes(app, { readView, renderPage });
 
 app.use((_req, _res, next) => next(httpError(404, 'Page not found.')));

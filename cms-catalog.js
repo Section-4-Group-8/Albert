@@ -28,11 +28,11 @@ const defaultContact = JSON.stringify({ email: 'solomonriseandcare@gmail.com', p
 pages.find(p => p.slug === 'contact').sections.find(s => s.type === 'contact').defaultContent = defaultContact;
 
 async function pageCatalog(client) {
-  const { rows } = await client.query(`SELECT i.initiative_id, i.name, b.description, b.sustainability_progress
+  const { rows } = await client.query(`SELECT i.initiative_id, i.name, b.description, b.sustainability_progress, b.started_on::text
     FROM initiative i JOIN business_profile b USING (initiative_id)
     WHERE i.initiative_kind = 'business' ORDER BY i.name, i.initiative_id`);
   return [...pages, ...rows.map(b => ({ slug: 'business-' + b.initiative_id, title: b.name,
-    url: '/businesses/' + b.initiative_id, sections: [
+    url: '/businesses/' + b.initiative_id, business: b, sections: [
       { key: 'profile', title: 'Business description', defaultContent: b.description, order: 0, type: 'text' },
       { key: 'progress', title: 'Sustainability progress', defaultContent: b.sustainability_progress || '', order: 1, type: 'text' },
       { key: 'people', title: 'People and operations', defaultContent: '', order: 2, type: 'text' },
