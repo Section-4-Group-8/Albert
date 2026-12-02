@@ -47,8 +47,9 @@ Cognito callbacks use `http://localhost`, with the same port as `SRCA_SITE_ORIGI
 Applicants sign in with a verified email. Each new team is linked to its lead's
 Cognito subject in `student_team_identity`. For existing teams, an operator must
 associate the verified Cognito subject with the correct team ID before the lead
-can see the team's records. University project review uses the staff login and
-requires the `admin` role.
+can see the team's records. University project administration uses the staff login.
+Admins, editors, and viewers can read applications and reports; decisions,
+budget approvals, report acceptance, and funding records require `admin`.
 
 Load an open `opportunity` and its `rubric_criterion` rows before taking
 applications. Reviewers enter the approved budget and milestone plan when
@@ -87,9 +88,16 @@ verified email and the active role on each request.
 
 | Role | Visit access |
 | --- | --- |
-| `admin` | Create visits, view all visits, change review status, withdraw photos. |
-| `field_staff` or `editor` | Create visits and view their own visits. |
+| `admin` | Create and view all visits, change review status, withdraw photos; manage university decisions and funding records. |
+| `editor` | Create and view all visits, change review status, withdraw photos; read university applications/reports. |
 | `viewer` | View all visits, with read-only access. |
+| `field_staff` | Create visits and view only their own visits/photos; no office or university access. |
+
+The server permission policy is in `staff-permissions.js`. Route guards and
+displayed controls use the same policy. Every staff request loads the active
+role from PostgreSQL; an unknown role is denied. Roles supplied in forms or
+sessions do not grant permissions. See [staff access handoff](docs/staff-access.md)
+for the route matrix, test coverage, and remaining deployment checks.
 
 Before sharing the portal, use a test invitation to confirm initial setup with
 the email verification code, then sign out and confirm that a new sign-in
@@ -105,8 +113,8 @@ remains valid. Admins can withdraw a photo from the visit details screen.
 
 The KPIs tab shows all-time inquiry submissions and visits recorded under the
 `field_staff` or `editor` role. For older entries without a saved role, the
-count uses the recorder’s current role. Admins and viewers can access the KPIs
-and the CRM placeholder.
+count uses the recorder’s current role. Admins, editors, and viewers can access
+the KPIs and the CRM placeholder.
 
 ## Published content
 

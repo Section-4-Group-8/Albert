@@ -2,16 +2,17 @@ const { randomUUID } = require('node:crypto');
 const { urlencoded } = require('express');
 const { escapeHtml: h, httpError } = require('./site-data');
 const visits = require('./admin-visit-data');
-const { adminOnly, checkCsrf, registerStaffAuth, staffAccess } = require('./project-auth');
+const { checkCsrf, registerStaffAuth, staffAccess } = require('./project-auth');
+const { can, requirePermission, visitRecorder } = require('./staff-permissions');
 
 const portal = '/admin';
 const visitList = portal + '/visits';
 const newVisit = visitList + '/new';
 const kpis = portal + '/kpis';
 const crm = portal + '/crm';
-const canReview = staff => staff.role === 'admin';
-const canCreate = staff => staff.role !== 'viewer';
-const ownOnly = staff => ['field_staff', 'editor'].includes(staff.role) ? staff.staff_id : null;
+const canReview = staff => can(staff, 'visits.review');
+const canCreate = staff => can(staff, 'visits.create');
+const ownOnly = visitRecorder;
 const csrf = req => `<input type="hidden" name="csrf" value="${h(req.session.csrf)}">`;
 const dateFormat = new Intl.DateTimeFormat('en-SB', { dateStyle: 'medium', timeZone: 'UTC' });
 const consentDateFormat = new Intl.DateTimeFormat('en-SB', {
@@ -25,7 +26,7 @@ function staffPage(layout, req, title, body, tab) {
   const staff = req.staff;
   const tabs = staff ? [
     [portal, 'Home'], [visitList, 'Visits'],
-    ...(!ownOnly(staff) ? [[kpis, 'KPIs'], [crm, 'CRM']] : []),
+    ...(can(staff, 'office.read') ? [[kpis, 'KPIs'], [crm, 'CRM']] : []),
   ] : [];
   const navigation = tabs.length ? `<nav class="staff-tabs" aria-label="Staff navigation">
     <ul class="container nav-list">${tabs.map(([url, label]) => `<li><a href="${url}"${url === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul>
@@ -147,14 +148,8 @@ function registerAdminRoutes(app, layout) {
   });
   registerStaffAuth(app);
   const send = (req, res, title, body, tab) => res.send(staffPage(layout, req, title, body, tab));
-  const requireCreator = (req, _res, next) => {
-    if (!canCreate(req.staff)) throw httpError(403, 'This role has read-only access.');
-    next();
-  };
-  const officeOnly = (req, _res, next) => {
-    if (ownOnly(req.staff)) throw httpError(403, 'This section is available to administrators and viewers.');
-    next();
-  };
+  const requireCreator = requirePermission('visits.create');
+  const officeOnly = requirePermission('office.read');
   const checkId = value => {
     if (!visits.isVisitId(value)) throw httpError(404, 'Record not found.');
     return value.toLowerCase();
@@ -175,7 +170,7 @@ function registerAdminRoutes(app, layout) {
     send(req, res, 'Staff portal', `<div class="staff-heading"><h2>${ownOnly(req.staff) ? 'My pending visits' : 'Pending visits'}</h2>${createLink(req)}</div>
       <p><a href="${visitList}">View all ${ownOnly(req.staff) ? 'my ' : ''}visits</a></p>
       ${pending.length ? `<ul>${pending.map(row => `<li><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a> · ${h(date(row.observed_on))}</li>`).join('')}</ul>` : '<p>No visits are awaiting review.</p>'}
-      ${canReview(req.staff) ? '<p><a href="/admin/university-projects">University project review</a></p>' : ''}`, portal);
+      ${can(req.staff, 'university.read') ? '<p><a href="/admin/university-projects">University projects</a></p>' : ''}`, portal);
   });
   app.get(visitList, staffAccess, async (req, res) => {
     const status = typeof req.query.status === 'string' && Object.hasOwn(visits.visitStatuses, req.query.status) ? req.query.status : null;
@@ -200,7 +195,7 @@ function registerAdminRoutes(app, layout) {
     const visit = await visits.getVisit(checkId(req.params.id), ownOnly(req.staff), canReview(req.staff));
     send(req, res, visit.initiative, visitDetails(req, visit), visitList);
   });
-  app.post(visitList + '/:id/review', staffAccess, adminOnly, checkCsrf, async (req, res) => {
+  app.post(visitList + '/:id/review', staffAccess, requirePermission('visits.review'), checkCsrf, async (req, res) => {
     const id = checkId(req.params.id);
     try {
       await visits.reviewVisit(id, req.body, req.staff.staff_id);
@@ -214,7 +209,7 @@ function registerAdminRoutes(app, layout) {
   });
   app.get(portal + '/photos/:id', staffAccess, (req, res) => photoResponse(res, req.params.id, { recorderId: ownOnly(req.staff) }));
   app.get('/media/visit-photos/:id', (req, res) => photoResponse(res, req.params.id));
-  app.post(visitList + '/:id/photos/:photo/withdraw', staffAccess, adminOnly, checkCsrf, async (req, res) => {
+  app.post(visitList + '/:id/photos/:photo/withdraw', staffAccess, requirePermission('photos.withdraw'), checkCsrf, async (req, res) => {
     const id = checkId(req.params.id);
     await visits.withdrawPhoto(id, checkId(req.params.photo), req.staff.staff_id);
     res.redirect(303, visitList + '/' + id);

@@ -3,6 +3,7 @@ const session = require('express-session');
 const PgStore = require('connect-pg-simple')(session);
 const { getPool } = require('./db');
 const { httpError } = require('./site-data');
+const { can, requirePermission } = require('./staff-permissions');
 
 const boardUrl = '/university-projects';
 const cookieName = 'srca.sid';
@@ -150,7 +151,7 @@ async function callback(req, res, staff = false) {
   const identity = await checkIdToken(token, pending.nonce, config);
   if (staff) {
     const account = await findStaff(identity);
-    if (!account) throw httpError(403, 'Use a verified email on an active staff invitation.');
+    if (!can(account, 'portal.read')) throw httpError(403, 'Use a verified email on an active staff invitation.');
   }
   await sessionCall(req, 'regenerate');
   req.session.identity = identity;
@@ -161,7 +162,7 @@ async function callback(req, res, staff = false) {
 
 function signedIn(req, res, next) {
   const identity = req.session.identity;
-  if (!identity || identity.exp * 1000 <= Date.now()) {
+  if (!identity || !Number.isInteger(identity.exp) || identity.exp * 1000 <= Date.now()) {
     if (req.method === 'GET') {
       const params = new URLSearchParams();
       if (typeof req.query.opportunity === 'string') params.set('opportunity', req.query.opportunity);
@@ -184,21 +185,18 @@ async function findStaff(identity) {
 
 async function staffSignedIn(req, res, next) {
   const identity = req.session.identity;
-  if (!identity || identity.exp * 1000 <= Date.now()) {
+  if (!identity || !Number.isInteger(identity.exp) || identity.exp * 1000 <= Date.now()) {
     if (req.method === 'GET') return res.redirect('/admin/login');
     throw httpError(401, 'Sign in again and retry your change.');
   }
   const staff = await findStaff(identity);
-  if (!staff) throw httpError(403, 'An active staff account is required.');
+  if (!can(staff, 'portal.read')) throw httpError(403, 'An active staff account with a recognized role is required.');
   req.staff = staff;
   req.staffId = staff.staff_id;
   next();
 }
 
-function adminOnly(req, _res, next) {
-  if (req.staff.role !== 'admin') throw httpError(403, 'An administrator account is required.');
-  next();
-}
+const adminOnly = requirePermission('staff.manage');
 
 function staffAccess(req, res, next) {
   if (!req.headers.cookie?.split(';').some(cookie => cookie.trimStart().startsWith(staffCookieName + '='))) {
