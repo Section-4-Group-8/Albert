@@ -11,6 +11,8 @@ const { applySections, documents, escapeHtml, fieldResults, httpError, published
 const { registerUniversityRoutes } = require('./university-pages');
 const { registerAdminRoutes, staffPage } = require('./admin-pages');
 const { logServerError, responseError } = require('./request-errors');
+const { registerCmsRoutes } = require('./cms-pages');
+const { parseContact } = require('./contact-content');
 
 const envFile = path.join(__dirname, '.env');
 if (existsSync(envFile)) loadEnvFile(envFile);
@@ -79,12 +81,8 @@ function renderPage(page, title, description, head = '', main = readView(page)) 
 }
 
 function contactInfo(content) {
-  let info;
-  try { info = JSON.parse(content); } catch { return null; }
-  const strings = list => Array.isArray(list) && list.length > 0 && list.every(item => typeof item === 'string' && item.trim());
-  if (!info || typeof info.email !== 'string' || !/^[^\s@?&#]+@[^\s@?&#]+\.[^\s@?&#]+$/.test(info.email)
-      || !strings(info.phones) || !info.phones.every(phone => /^\+?[\d .()\-]+$/.test(phone) && /\d/.test(phone))
-      || !strings(info.officeAddress) || !strings(info.postalAddress)) return null;
+  const info = parseContact(content);
+  if (!info) return null;
   const email = `<a href="mailto:${escapeHtml(info.email)}">${escapeHtml(info.email)}</a>`;
   const phones = info.phones.map(phone => `<a href="tel:${escapeHtml(phone.replace(/[^\d+]/g, ''))}">${escapeHtml(phone)}</a>`);
   const address = lines => lines.map(escapeHtml).join('<br>');
@@ -216,6 +214,7 @@ for (const [page, pillar] of Object.entries({
 }
 
 registerAdminRoutes(app, layout);
+registerCmsRoutes(app, layout);
 registerUniversityRoutes(app, { readView, renderPage });
 
 app.use((_req, _res, next) => next(httpError(404, 'Page not found.')));
