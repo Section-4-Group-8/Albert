@@ -173,9 +173,11 @@ active staff account. The Field session is stored separately in
 
 ### Offline visit submission and sync status
 
-The visit form saves a submitted entry to this browser's IndexedDB before trying
-to send it to the server. While the form page is open, it retries queued entries
-when connectivity returns. The queue is scoped to the signed-in staff account;
+The visit form saves a submitted entry to this browser's IndexedDB and does not
+send it until staff taps **Sync now** on the field dashboard. Staff can request a
+sync while offline; requested entries retry when connectivity returns and when
+the field app becomes active again. Entries that have not been explicitly
+requested remain on the phone. The queue is scoped to the signed-in staff account;
 the server reuses the entry UUID as an idempotency key, so retrying a submission
 does not create a duplicate visit. The form shows visits waiting on this device
 and receipts confirmed by SRCA. Unsent photos, notes, and consent details remain
@@ -224,3 +226,11 @@ The relevant slugs are `home`, `work`, `education`, `basic-human-needs`,
 Get involved uses the seeded pillar and support options, and displays optional
 donor giving ranges after approved active rows are loaded into `giving_range`.
 Inquiries are saved to RDS for follow-up.
+
+## AI inquiry classification
+
+Administrators can open an inquiry's **AI classification and staff review** link
+in CRM. It uses a staff-approved anonymized summary and records suggestions and
+human overrides without changing the original inquiry or sending email. Gemini
+calls are disabled until a server-side key and an approved budget are configured.
+See [classification setup, privacy, limits and evaluation](docs/ai-inquiry-classification.md).

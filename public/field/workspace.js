@@ -8,7 +8,7 @@
   const ctx = pad.getContext('2d');
   const editor = location.pathname === '/field/new' || location.pathname === '/field/edit';
   const labels = { visit:'Project visit', people_served:'People served', business_metrics:'Business metrics' };
-  const statuses = { draft:'Draft on phone', queued:'Waiting to sync', synced:'Sent for review',
+  const statuses = { draft:'Draft on phone', queued:'Saved on this phone · not sent', syncRequested:'Sync requested · waiting for connection', synced:'Sent for review',
     conflict:'Conflicting edit · with reviewer', blocked:'Needs attention', approved:'Approved', rejected:'Rejected', pending:'Pending review' };
   let owner, context, current, strokes = [], tracing = false, consentPhoto, consentUrl;
   let photoUrls = [];
@@ -94,8 +94,9 @@
       if (remote && (item.status === 'synced' ||
           (item.status === 'conflict' && remote.conflicts && !remote.conflicts.includes(item.revision)))) continue;
       known.add(item.entry);
+      const status = item.status === 'queued' && item.syncRequested ? 'syncRequested' : item.status;
       addCard(entries,item.entry,item.title || labels[item.type || item.fields?.type],
-        item.date || item.fields?.date,item.status,['draft','blocked'].includes(item.status),item.error);
+        item.date || item.fields?.date,status,['draft','blocked'].includes(item.status),item.error);
     }
     for (const record of context.records) {
       if (!known.has(record.entry_id)) addCard(entries,record.entry_id,record.initiative,record.observed_on,record.status,true);
@@ -485,6 +486,11 @@
     if (navigator.storage?.persist) void navigator.storage.persist().catch(()=>{});
     if (worker?.sync) await worker.sync.register('srca-field-entries').catch(()=>{});
   }
+  async function requestSync() {
+    const count = await store.requestSync(owner);
+    if (count) await registerSync();
+    return count;
+  }
   async function sync(update = false) {
     if (syncing || !owner || !navigator.onLine) return;
     syncing = true;
@@ -504,9 +510,15 @@
       if (!editor && owner) await dashboard();
     }
   }
-  byId('sync').addEventListener('click',() => {
-    if (!navigator.onLine) message('You’re offline. Sync will resume when the connection returns.');
-    else void sync(true);
+  byId('sync').addEventListener('click',async () => {
+    const count = await requestSync();
+    if (!navigator.onLine) {
+      message(count ? 'Sync requested. The saved entries will send when this device reconnects.'
+        : 'There are no submitted entries waiting to send.');
+      await dashboard();
+    } else {
+      void sync(true);
+    }
   });
   byId('sign-out').addEventListener('click',async event => {
     const control = event.currentTarget;
@@ -548,6 +560,9 @@
       }
       window.addEventListener('online',() => { network(); void sync(true); });
       window.addEventListener('offline',network);
+      document.addEventListener('visibilitychange',() => {
+        if (document.visibilityState === 'visible') void sync(true);
+      });
       setInterval(() => void sync(),30000);
       void sync();
     } catch (error) {
