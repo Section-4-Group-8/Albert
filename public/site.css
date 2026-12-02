@@ -72,7 +72,6 @@ button { font: inherit; }
   padding-top: 8px;
   font-size: .875rem;
 }
-.header-links .button { padding-inline: 14px; }
 
 .header-layout {
   display: flex;
