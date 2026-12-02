@@ -166,6 +166,19 @@ Admins, editors, and field staff use their existing invited accounts. The
 app checks the active role in public.staff_user and saves the sign-in session
 in public.site_session. The sign-in flow needs connectivity.
 
+### Offline visit submission and sync status
+
+The visit form saves a submitted entry to this browser's IndexedDB before trying
+to send it to the server. While the form page is open, it retries queued entries
+when connectivity returns. The queue is scoped to the signed-in staff account;
+the server reuses the entry UUID as an idempotency key, so retrying a submission
+does not create a duplicate visit. The form shows visits waiting on this device
+and receipts confirmed by SRCA. Unsent photos, notes, and consent details remain
+in local browser storage until the server confirms receipt; use a screen-locked
+device and do not clear its browser data before syncing. If the page was closed
+while offline, reopen it when online to resume syncing. Conflict resolution for
+edits to an existing entry is a separate feature.
+
 ## Published content
 
 The staff CMS is available at `/admin/content`. Admins/editors can save drafts,
