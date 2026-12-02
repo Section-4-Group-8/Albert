@@ -215,7 +215,7 @@ for (const [page, pillar] of Object.entries({
 }
 
 registerAdminRoutes(app, layout);
-registerFieldApp(app, { readView, renderPage });
+registerFieldApp(app, { readView, layout });
 registerCmsRoutes(app, layout);
 registerUniversityRoutes(app, { readView, renderPage });
 

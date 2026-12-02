@@ -108,7 +108,7 @@ app.use(express.urlencoded({ extended: false }));
 registerAdminRoutes(app, '<html><body>{{header}}{{main}}{{footer}}</body></html>');
 registerFieldApp(app, {
   readView: name => readFileSync(path.join(__dirname, '../views', name + '.html'), 'utf8'),
-  renderPage: (_name, _title, _description, assets, body) => assets + body,
+  layout: readFileSync(path.join(__dirname, '../views/layout.html'), 'utf8'),
 });
 registerCmsRoutes(app, readFileSync(path.join(__dirname, '../views/layout.html'), 'utf8'));
 registerUniversityRoutes(app, {
@@ -324,80 +324,145 @@ test('CMS validation preserves submitted text and the original stale-edit token'
   } finally { cms.saveDraft = original; }
 });
 
-test('Field app opens its own login and accepts only staff who can record visits', async () => {
-  const start = await request('/field');
-  assert.equal(start.headers.get('location'), '/admin/field/');
-  const anonymous = await request('/admin/field/');
+test('Field owns its sign-in pages and uses a separate session from the staff portal', async () => {
+  const anonymous = await request('/field/');
   assert.equal(anonymous.status, 302);
-  assert.equal(anonymous.headers.get('location'), '/admin/field/login');
-  const login = await request('/admin/field/login');
+  assert.equal(anonymous.headers.get('location'), '/field/login');
+  assert.equal((await request('/admin/field/')).headers.get('location'), '/field/');
+  assert.equal((await request('/admin/auth/start?app=field')).headers.get('location'), '/field/login');
+  const login = await request('/field/login');
+  const html = await login.text();
   assert.equal(login.status, 200);
-  assert.match(await login.text(), /Continue to sign in/);
+  assert.match(html, /form method="post" action="\/field\/login"/);
+  assert.match(html, /type="password" name="password"/);
+  assert.doesNotMatch(html, /\/admin\/auth\/start/);
   assert.match(login.headers.get('cache-control'), /no-store/);
 
   for (const role of ['admin', 'editor', 'field_staff', 'viewer']) {
-    const response = await request('/admin/field/', actor(role));
+    const account = actor(role);
+    const field = { cookie: account.cookie.replace('srca.staff.sid=', 'srca.field.sid=') };
+    const response = await request('/field/', field);
     assert.equal(response.status, role === 'viewer' ? 403 : 200);
-    if (role !== 'viewer') assert.match(await response.text(), /You’re signed in/);
+    if (role !== 'viewer') {
+      const signedIn = await response.text();
+      assert.match(signedIn, /You’re signed in/);
+      assert.doesNotMatch(signedIn, /href="\/admin/);
+    }
+    assert.equal((await request('/field/', account)).headers.get('location'), '/field/login');
+    assert.equal((await request('/admin', field)).headers.get('location'), '/admin/login');
   }
 });
 
-test('staff OAuth returns to Field and persists the new session in site_session', async t => {
-  const { createHash, generateKeyPairSync, sign } = require('node:crypto');
+test('Field password, invitation setup, MFA and sign-out stay in Field', async t => {
+  const { generateKeyPairSync, sign } = require('node:crypto');
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const realFetch = global.fetch;
-  const email = 'field-oauth@example.test';
-  const subject = 'field-oauth-test-subject';
+  const originalFetch = global.fetch;
+  const email = 'field-test@example.test';
+  const subject = 'native-field-test-subject';
+  const password = 'Example-first-password!';
+  const replacement = 'Example-permanent-password!';
   accounts.set(subject, { staff_id: '2', email, role: 'field_staff', active: true });
-
-  const first = await request('/admin/auth/start?app=field');
-  assert.equal(first.status, 302);
-  const authUrl = new URL(first.headers.get('location'));
-  const cookie = first.headers.getSetCookie()[0].split(';')[0];
-  const nonce = authUrl.searchParams.get('nonce');
-  const state = authUrl.searchParams.get('state');
-  const challenge = authUrl.searchParams.get('code_challenge');
   const issuer = process.env.STAFF_COGNITO_ISSUER;
-  const provider = process.env.STAFF_COGNITO_DOMAIN;
+  const endpoint = 'https://cognito-idp.ap-southeast-2.amazonaws.com/';
   const clientId = process.env.STAFF_COGNITO_CLIENT_ID;
-  assert.equal(authUrl.searchParams.get('redirect_uri'), process.env.SRCA_SITE_ORIGIN + '/admin/auth/callback');
-
   const now = Math.floor(Date.now() / 1000);
-  const tokenParts = [{ alg: 'RS256', kid: 'field-test-key' }, {
-    sub: subject, email, email_verified: true, iss: issuer, aud: clientId,
-    exp: now + 3600, iat: now, nonce, token_use: 'id',
+  const segments = [{ alg: 'RS256', kid: 'field-native-key' }, {
+    sub: subject, email, email_verified: false, iss: issuer, aud: clientId,
+    exp: now + 3600, iat: now, token_use: 'id',
   }].map(value => Buffer.from(JSON.stringify(value)).toString('base64url'));
-  const token = tokenParts.join('.') + '.' +
-    sign('RSA-SHA256', Buffer.from(tokenParts.join('.')), privateKey).toString('base64url');
+  const token = segments.join('.') + '.' +
+    sign('RSA-SHA256', Buffer.from(segments.join('.')), privateKey).toString('base64url');
+  const fakeTemporarySession = 'cognito-test-temp-password-session';
+  const fakeMfaSession = 'cognito-test-email-mfa-session';
+  const operations = [];
 
   t.mock.method(global, 'fetch', (url, options) => {
-    if (url === provider + '/oauth2/token') {
-      assert.equal(options.body.get('code'), 'test-field-code');
-      assert.equal(createHash('sha256').update(options.body.get('code_verifier')).digest('base64url'), challenge);
-      return Promise.resolve(Response.json({ id_token: token }));
+    if (url === endpoint) {
+      const action = options.headers['X-Amz-Target'].split('.').pop();
+      const body = JSON.parse(options.body);
+      operations.push(action);
+      assert.equal(body.ClientId, clientId);
+      if (action === 'InitiateAuth') {
+        assert.equal(body.AuthFlow, 'USER_PASSWORD_AUTH');
+        assert.equal(body.AuthParameters.PASSWORD, password);
+        if (body.AuthParameters.USERNAME === 'no-factor@example.test') {
+          return Promise.resolve(Response.json({ AuthenticationResult: { IdToken: token } }));
+        }
+        assert.equal(body.AuthParameters.USERNAME, email);
+        return Promise.resolve(Response.json({
+          ChallengeName: 'NEW_PASSWORD_REQUIRED', Session: fakeTemporarySession,
+          ChallengeParameters: { USER_ID_FOR_SRP: 'cognito-native-username', requiredAttributes: '[]' },
+        }));
+      }
+      assert.equal(action, 'RespondToAuthChallenge');
+      assert.equal(body.ChallengeResponses.USERNAME, 'cognito-native-username');
+      if (body.ChallengeName === 'NEW_PASSWORD_REQUIRED') {
+        assert.equal(body.Session, fakeTemporarySession);
+        assert.equal(body.ChallengeResponses.NEW_PASSWORD, replacement);
+        return Promise.resolve(Response.json({ ChallengeName: 'EMAIL_MFA', Session: fakeMfaSession }));
+      }
+      assert.equal(body.ChallengeName, 'EMAIL_MFA');
+      assert.equal(body.Session, fakeMfaSession);
+      if (body.ChallengeResponses.EMAIL_MFA_CODE === '111111') {
+        return Promise.resolve(Response.json({ __type: 'CodeMismatchException' }, { status: 400 }));
+      }
+      assert.equal(body.ChallengeResponses.EMAIL_MFA_CODE, '123456');
+      return Promise.resolve(Response.json({ AuthenticationResult: { IdToken: token } }));
     }
     if (url === issuer + '/.well-known/jwks.json') {
       return Promise.resolve(Response.json({ keys: [
-        { ...publicKey.export({ format: 'jwk' }), kid: 'field-test-key', alg: 'RS256', use: 'sig' },
+        { ...publicKey.export({ format: 'jwk' }), kid: 'field-native-key', alg: 'RS256', use: 'sig' },
       ] }));
     }
-    if (typeof url === 'string' && url.startsWith(origin + '/')) return realFetch(url, options);
-    throw new Error('Unexpected network request from field sign-in test.');
+    if (typeof url === 'string' && url.startsWith(origin + '/')) return originalFetch(url, options);
+    throw new Error('An isolated Field test attempted to contact an unexpected host.');
   });
+  function fieldPost(url, body, cookie, from = process.env.SRCA_SITE_ORIGIN) {
+    return fetch(origin + url, {
+      method: 'POST', redirect: 'manual',
+      headers: { Origin: from, 'Content-Type': 'application/x-www-form-urlencoded',
+        ...(cookie ? { Cookie: cookie } : {}) },
+      body: new URLSearchParams(body),
+    });
+  }
+  const badOrigin = await fieldPost('/field/login', { email, password }, null, 'https://outside.example.test');
+  assert.equal(badOrigin.status, 403);
+  assert.equal(operations.length, 0);
+  assert.equal((await fieldPost('/field/login', { email: 'no-factor@example.test', password })).status, 403);
+  const first = await fieldPost('/field/login', { email, password });
+  assert.equal(first.status, 303);
+  assert.equal(first.headers.get('location'), '/field/verify');
+  const cookieHeader = first.headers.getSetCookie()[0];
+  assert.match(cookieHeader, /^srca\.field\.sid=/);
+  assert.match(cookieHeader, /Path=\/field/);
+  const cookie = cookieHeader.split(';')[0];
+  const pending = [...sessions.values()].find(session => session.fieldChallenge?.email === email);
+  assert(pending);
+  assert(!JSON.stringify(pending).includes(password));
+  assert.match(await (await request('/field/verify', { cookie })).text(), /Set your password/);
 
-  const callback = await request('/admin/auth/callback?code=test-field-code&state=' + state, { cookie });
-  assert.equal(callback.status, 302);
-  assert.equal(callback.headers.get('location'), '/admin/field/');
-  const signedInCookie = callback.headers.getSetCookie()[0].split(';')[0];
+  const setup = await fieldPost('/field/verify', { csrf: pending.csrf, newPassword: replacement,
+    confirmPassword: replacement }, cookie);
+  assert.equal(setup.status, 303);
+  assert.equal(setup.headers.get('location'), '/field/verify');
+  const challenge = await request('/field/verify', { cookie });
+  assert.match(await challenge.text(), /Verify and sign in/);
+  assert.equal((await fieldPost('/field/verify', {csrf: 'forged', code: '123456'}, cookie)).status, 403);
+  const mismatch = await fieldPost('/field/verify', {csrf: pending.csrf, code: '111111'}, cookie);
+  assert.equal(mismatch.status, 400);
+  assert.match(await mismatch.text(), /That code did not match/);
+  const verified = await fieldPost('/field/verify', { csrf: pending.csrf, code: '123456' }, cookie);
+  assert.equal(verified.status, 303);
+  assert.equal(verified.headers.get('location'), '/field/');
+  const signedInCookie = verified.headers.getSetCookie()[0].split(';')[0];
   assert.notEqual(signedInCookie, cookie);
   const saved = [...sessions.entries()].find(([, value]) => value.identity?.sub === subject);
-  assert.ok(saved, 'session persisted through the PostgreSQL store');
-  assert.equal((await request('/admin/field/', { cookie: signedInCookie })).status, 200);
-  assert.equal((await request('/admin/logout', { cookie: signedInCookie }, 'POST',
-    { app: 'field', csrf: 'invalid' })).status, 403);
-  const logout = await request('/admin/logout', { cookie: signedInCookie }, 'POST', { app: 'field', csrf: saved[1].csrf });
+  assert.ok(saved, 'authenticated session persisted through the PostgreSQL store');
+  assert(!saved[1].fieldChallenge);
+  assert(!JSON.stringify(saved[1]).includes(token));
+  assert(!JSON.stringify(saved[1]).includes(replacement));
+  const logout = await fieldPost('/field/logout', { csrf: saved[1].csrf }, signedInCookie);
   assert.equal(logout.status, 303);
-  assert.equal(new URL(logout.headers.get('location')).searchParams.get('logout_uri'),
-    process.env.SRCA_SITE_ORIGIN + '/admin/field/login');
+  assert.equal(logout.headers.get('location'), '/field/login');
   assert.equal(sessions.has(saved[0]), false);
 });

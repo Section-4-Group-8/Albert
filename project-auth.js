@@ -6,10 +6,11 @@ const { httpError } = require('./site-data');
 const { can, requirePermission } = require('./staff-permissions');
 
 const boardUrl = '/university-projects';
-const fieldAppUrl = '/admin/field/';
+const fieldAppUrl = '/field/';
 const fieldLoginUrl = fieldAppUrl + 'login';
 const cookieName = 'srca.sid';
 const staffCookieName = 'srca.staff.sid';
+const fieldCookieName = 'srca.field.sid';
 const randomToken = () => randomBytes(32).toString('base64url');
 const sessionMiddleware = new Map();
 const keysByIssuer = new Map();
@@ -39,9 +40,9 @@ function settings(staff = false) {
   };
 }
 
-function sessionFor(req, res, next, staff) {
+function sessionFor(req, res, next, staff, name = staff ? staffCookieName : cookieName) {
   const config = settings(staff);
-  const name = staff ? staffCookieName : cookieName;
+  const cookiePath = name === fieldCookieName ? '/field' : staff ? '/admin' : '/';
   res.set('Cache-Control', 'no-store');
   if (!sessionMiddleware.has(name)) sessionMiddleware.set(name, session({
     name,
@@ -49,13 +50,15 @@ function sessionFor(req, res, next, staff) {
     store: new PgStore({ pool: getPool(), tableName: 'site_session', schemaName: 'public' }),
     saveUninitialized: false,
     resave: false,
-    cookie: { path: staff ? '/admin' : '/', httpOnly: true, secure: config.secure, sameSite: 'lax', maxAge: 60 * 60 * 1000 },
+    cookie: { path: cookiePath, httpOnly: true, secure: config.secure, sameSite: 'lax', maxAge: 60 * 60 * 1000 },
   }));
   return sessionMiddleware.get(name)(req, res, next);
 }
 
 const sessions = (req, res, next) => sessionFor(req, res, next, false);
 const staffSessions = (req, res, next) => sessionFor(req, res, next, true);
+const fieldSessions = (req, res, next) => sessionFor(req, res, next, true, fieldCookieName);
+const fieldStaffConfig = () => settings(true);
 
 function sameToken(actual, expected) {
   if (typeof actual !== 'string' || typeof expected !== 'string' || actual.length !== expected.length) return false;
@@ -68,7 +71,7 @@ function sessionCall(req, method) {
   return new Promise((resolve, reject) => req.session[method](error => error ? reject(error) : resolve()));
 }
 
-async function checkIdToken(token, nonce, config) {
+async function checkIdToken(token, nonce, config, emailMfa = false) {
   if (typeof token !== 'string') throw httpError(401, 'Sign-in could not be verified.');
   const parts = token.split('.');
   if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) {
@@ -86,7 +89,7 @@ async function checkIdToken(token, nonce, config) {
       || claims.iss !== config.issuer || claims.aud !== config.clientId || claims.token_use !== 'id'
       || !Number.isInteger(claims.exp) || claims.exp <= now || !Number.isInteger(claims.iat) || claims.iat > now + 60
       || (claims.nbf != null && (!Number.isInteger(claims.nbf) || claims.nbf > now))
-      || !sameToken(claims.nonce, nonce) || typeof claims.sub !== 'string' || !claims.sub) {
+      || (nonce !== null && !sameToken(claims.nonce, nonce)) || typeof claims.sub !== 'string' || !claims.sub) {
     throw httpError(401, 'Sign-in could not be verified.');
   }
   let keys = keysByIssuer.get(config.issuer);
@@ -111,9 +114,12 @@ async function checkIdToken(token, nonce, config) {
   return {
     sub: claims.sub,
     exp: claims.exp,
-    email: claims.email_verified === true && typeof claims.email === 'string' ? claims.email : null,
+    email: (claims.email_verified === true || emailMfa) && typeof claims.email === 'string' ? claims.email : null,
   };
 }
+
+// Native Cognito auth returns the token directly over TLS, without OAuth nonce.
+const verifyFieldIdentity = token => checkIdToken(token, null, fieldStaffConfig(), true);
 
 async function start(req, res, destination, staff = false) {
   const config = settings(staff);
@@ -154,9 +160,6 @@ async function callback(req, res, staff = false) {
   if (staff) {
     const account = await findStaff(identity);
     if (!can(account, 'portal.read')) throw httpError(403, 'Use a verified email on an active staff invitation.');
-    if (pending.destination === fieldAppUrl && !can(account, 'visits.create')) {
-      throw httpError(403, 'Your staff role does not allow access to SRCA Field.');
-    }
   }
   await sessionCall(req, 'regenerate');
   req.session.identity = identity;
@@ -203,18 +206,18 @@ async function staffSignedIn(req, res, next, loginUrl) {
 
 const adminOnly = requirePermission('staff.manage');
 
-function staffAccessFor(loginUrl) {
+function staffAccessFor(loginUrl, name = staffCookieName, loadSession = staffSessions) {
   return (req, res, next) => {
-    if (!req.headers.cookie?.split(';').some(cookie => cookie.trimStart().startsWith(staffCookieName + '='))) {
+    if (!req.headers.cookie?.split(';').some(cookie => cookie.trimStart().startsWith(name + '='))) {
       if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(loginUrl);
       throw httpError(401, 'Sign in again and retry your change.');
     }
-    return staffSessions(req, res, error => error ? next(error) : staffSignedIn(req, res, next, loginUrl).catch(next));
+    return loadSession(req, res, error => error ? next(error) : staffSignedIn(req, res, next, loginUrl).catch(next));
   };
 }
 
 const staffAccess = staffAccessFor('/admin/login');
-const fieldAccess = staffAccessFor(fieldLoginUrl);
+const fieldAccess = staffAccessFor(fieldLoginUrl, fieldCookieName, fieldSessions);
 
 function checkCsrf(req, _res, next) {
   if (!sameToken(req.body?.csrf, req.session.csrf)) throw httpError(403, 'Reload the form before submitting.');
@@ -240,23 +243,31 @@ function registerAuth(app) {
 
 function registerStaffAuth(app) {
   app.get('/staff/login', (_req, res) => res.redirect('/admin/login'));
-  app.get('/admin/auth/start', staffSessions, (req, res) => {
-    const destination = req.query.app === 'field' ? fieldAppUrl : '/admin';
-    return start(req, res, destination, true);
-  });
+  app.get('/admin/auth/start', (req, res, next) => {
+    if (req.query.app === 'field') return res.redirect(fieldLoginUrl);
+    next();
+  }, staffSessions, (req, res) => start(req, res, '/admin', true));
   app.get('/admin/auth/callback', staffSessions, (req, res) => callback(req, res, true));
   app.post('/admin/logout', staffSessions, checkCsrf, async (req, res) => {
     const config = settings(true);
     await sessionCall(req, 'destroy');
     res.clearCookie(staffCookieName, { path: '/admin', secure: config.secure, httpOnly: true, sameSite: 'lax' });
     const url = new URL('/logout', config.domain);
-    const destination = req.body.app === 'field' ? fieldLoginUrl : '/admin/login';
+    const destination = '/admin/login';
     url.search = new URLSearchParams({ client_id: config.clientId, logout_uri: config.origin + destination }).toString();
     res.redirect(303, url.href);
   });
 }
 
+async function signOutField(req, res) {
+  const config = fieldStaffConfig();
+  await sessionCall(req, 'destroy');
+  res.clearCookie(fieldCookieName, { path: '/field', secure: config.secure, httpOnly: true, sameSite: 'lax' });
+  return res.redirect(303, fieldLoginUrl);
+}
+
 module.exports = {
   adminOnly, checkCsrf, registerAuth, registerStaffAuth, sessions, signedIn, staffAccess,
-  fieldAccess, fieldAppUrl, fieldLoginUrl,
+  fieldAccess, fieldAppUrl, fieldLoginUrl, fieldSessions, fieldStaffConfig, verifyFieldIdentity,
+  findStaff, sessionCall, signOutField,
 };
