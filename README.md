@@ -224,10 +224,9 @@ The relevant slugs are `home`, `work`, `education`, `basic-human-needs`,
   `contact` with JSON keys `email`, `phones`, `officeAddress`, and
   `postalAddress`. The last three are arrays of strings. About and Contact
   both show the published addresses.
-- Use `briefing-results` for an approved update to the dated briefing figures.
-  Field report totals appear separately once published report data exists.
-  A multi-pillar service event counts once in the overall total and once under
-  each associated pillar.
+- Public headline results are calculated from approved field reports and show
+  their reporting date. A multi-pillar service event counts once in the overall
+  total and once under each associated pillar.
 - Store only approved public objects at the media delivery prefix. If consent
   is withdrawn, the site stops rendering that asset. Remove or invalidate its
   public URL at the media origin as part of the withdrawal.

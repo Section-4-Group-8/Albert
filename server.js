@@ -54,13 +54,6 @@ const header = readView('header').replace('{{headerLinks}}', headerLinks);
 const footer = readView('footer');
 const styles = name => '<link rel="stylesheet" href="/' + name + '.css">';
 const script = name => '<script src="/' + name + '.js" defer></script>';
-const briefingHeadings = {
-  home: ['impact-title', 'Our impact'],
-  education: ['results-title', 'School attendance'],
-  'basic-human-needs': ['results-title', 'Results at a glance'],
-  'job-creation': ['results-title', 'Results at a glance'],
-};
-
 function renderPage(page, title, description, head = '', main = readView(page)) {
   const values = {
     title,
@@ -104,11 +97,6 @@ async function editorialPage(slug, html, { results = false, pillar = null, conta
     const shared = (contactSections ?? sections).get('public-contact');
     const info = shared ? contactInfo(shared.content) : null;
     const renderers = { 'annual-reports': documents, governance: documents };
-    if (Object.hasOwn(briefingHeadings, slug)) {
-      const [id, heading] = briefingHeadings[slug];
-      renderers['briefing-results'] = section => `<div class="impact-intro"><h2 id="${id}">${heading}</h2></div>
-        <div>${sectionMarkup(section)}</div>`;
-    }
     if (slug === 'work') {
       for (const [key, id] of Object.entries({
         education: 'work-education-description', 'basic-human-needs': 'work-needs-description',

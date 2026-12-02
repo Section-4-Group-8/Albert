@@ -144,9 +144,10 @@ async function fieldResults(pillar = null) {
   if ((pillar === null || pillar === 'job_creation') && result.employees != null) {
     items.push(`<li><strong>${count(result.employees)}</strong> employees across the latest published headcount report for each reporting business. Most recent reporting month ${displayDate(result.reported_through, true)}.</li>`);
   }
-  return items.length ? `<section class="container section-spacing" aria-labelledby="recorded-results-title">
-    <h2 id="recorded-results-title">Results from field reports</h2><ul>${items.join('')}</ul>
-  </section>` : '';
+  return `<section class="container section-spacing" id="impact" aria-labelledby="recorded-results-title">
+    <h2 id="recorded-results-title">Results from approved field reports</h2>
+    ${items.length ? `<ul>${items.join('')}</ul>` : '<p>No approved field results are available yet.</p>'}
+  </section>`;
 }
 
 module.exports = {

@@ -20,8 +20,8 @@ Shared contact details use labeled fields for email, phones, and addresses. They
 update the existing Contact/About shared-content renderer. Other page sections
 accept plain text, not HTML. Published business descriptions appear on business
 cards and detail pages; sustainability progress and people copy are editable too.
-Approved field-result totals still come from field data, independently of the
-editable historical briefing-results copy.
+Public headline results are rendered from approved field data and are not
+editable as page copy. Their reporting dates appear beside each result.
 
 ## Media and scope
 
