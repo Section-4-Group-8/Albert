@@ -52,7 +52,8 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     <div class="container staff-content">${body}</div></main>`;
   const values = {
     title: h(title) + ' | SRCA Staff', description: 'SRCA staff portal',
-    head: '<meta name="robots" content="noindex, nofollow"><link rel="stylesheet" href="/admin.css">' + assets,
+    head: '<meta name="robots" content="noindex, nofollow"><link rel="stylesheet" href="/admin.css">' +
+      '<script src="/admin-table-sort.js" defer></script>' + assets,
     header, main, footer,
   };
   return layout.replace('<body>', '<body class="staff-page">')
@@ -60,18 +61,21 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     .replace(/{{(\w+)}}/g, (_, key) => values[key]);
 }
 
+function visitTable(rows, label = 'Visit records') {
+  return `<div class="staff-table" tabindex="0" role="region" aria-label="${h(label)}">
+    <table><thead><tr><th scope="col">Project or business</th><th scope="col">Date</th>
+      <th scope="col">Site</th><th scope="col">Recorded by</th><th scope="col">Status</th></tr></thead>
+    <tbody>${rows.map(row => `<tr><td><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a></td>
+      <td><time datetime="${h(row.observed_on)}">${h(date(row.observed_on))}</time></td>
+      <td data-sort-value="${h(row.site)}">${h(row.site || '-')}</td><td>${h(row.recorder)}</td><td>${badge(row.status)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
 function listing(rows, status) {
   const options = Object.entries(visits.visitStatuses).map(([value, label]) =>
     `<option value="${value}"${value === status ? ' selected' : ''}>${label}</option>`).join('');
   const lastId = rows[49]?.entry_id;
   const more = rows.length > 50 ? `<p><a href="${visitList}?${h(new URLSearchParams({ ...(status ? { status } : {}), before: lastId }))}">Next page</a></p>` : '';
-  const table = rows.length ? `<div class="staff-table" tabindex="0" role="region" aria-label="Visit records">
-    <table><thead><tr><th scope="col">Project or business</th><th scope="col">Date</th>
-      <th scope="col">Site</th><th scope="col">Recorded by</th><th scope="col">Status</th></tr></thead>
-    <tbody>${rows.slice(0, 50).map(row => `<tr><td><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a></td>
-      <td><time datetime="${h(row.observed_on)}">${h(date(row.observed_on))}</time></td>
-      <td>${h(row.site || '—')}</td><td>${h(row.recorder)}</td><td>${badge(row.status)}</td></tr>`).join('')}</tbody></table></div>`
-    : '<p>No visits match this view.</p>';
+  const table = rows.length ? visitTable(rows.slice(0, 50)) : '<p>No visits match this view.</p>';
   return `<form class="staff-actions" action="${visitList}" method="get">
     <div class="staff-field"><label for="visit-status">Status</label><select id="visit-status" name="status">
       <option value="">All statuses</option>${options}</select></div><button class="button" type="submit">Filter</button>
@@ -137,7 +141,7 @@ function overdueInquiries(rows) {
   return `<div class="staff-table" tabindex="0" role="region" aria-label="Inquiries awaiting a staff response">
     <table><thead><tr><th scope="col">Contact</th><th scope="col">Type</th><th scope="col">Received</th>
       <th scope="col">Response due</th><th scope="col">Assigned to</th></tr></thead><tbody>
-      ${rows.map(row => `<tr><td>${h(row.name)}<br><span>${h(row.email)}</span>${row.organization_name ? `<br>${h(row.organization_name)}` : ''}</td>
+      ${rows.map(row => `<tr><td data-sort-value="${h(row.name)}">${h(row.name)}<br><span>${h(row.email)}</span>${row.organization_name ? `<br>${h(row.organization_name)}` : ''}</td>
         <td>${h(row.inquiry_type.replaceAll('_', ' '))}</td>
         <td><time datetime="${h(row.received_on)}">${h(date(row.received_on))}</time></td>
         <td><time datetime="${h(row.due_on)}">${h(date(row.due_on))}</time></td>
@@ -273,8 +277,8 @@ function registerAdminRoutes(app, layout) {
       }
     }
     send(req, res, 'Staff portal', `<div class="staff-heading"><h2>${ownOnly(req.staff) ? 'My pending visits' : 'Pending visits'}</h2>${createLink(req)}</div>
-      <p><a href="${visitList}">View all ${ownOnly(req.staff) ? 'my ' : ''}visits</a></p>
-      ${pending.length ? `<ul>${pending.map(row => `<li><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a> · ${h(date(row.observed_on))}</li>`).join('')}</ul>` : '<p>No visits are awaiting review.</p>'}
+      <p><a href="${visitList}?status=pending">View all ${ownOnly(req.staff) ? 'my ' : ''}pending visits</a></p>
+      ${pending.length ? visitTable(pending, 'Pending visits') : '<p>No visits are awaiting review.</p>'}
       ${showInquiries ? `<section class="staff-stack"><div class="staff-heading"><h2>Inquiries needing a response</h2><a href="${followUp}">View all overdue inquiries</a></div>
         <p>Flagged when five full business days have passed without a staff reply.</p>${overdue}</section>` : ''}
       ${can(req.staff, 'university.read') ? '<p><a href="/admin/university-projects">University projects</a></p>' : ''}`, portal);

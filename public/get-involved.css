@@ -10,6 +10,7 @@
 .inquiry-form legend { margin-bottom: 12px; padding: 0; color: var(--green); font-weight: 700; }
 .inquiry-form label { display: block; font-weight: 700; }
 .inquiry-form label span, #inquiry-prompt { font-size: .875rem; font-weight: 400; }
+.inquiry-form .required-mark { color: #a32121; font-size: .875rem; font-weight: 700; }
 .inquiry-form :is(input:not([type="checkbox"], [type="hidden"]), select, textarea) {
   display: block;
   width: 100%;
