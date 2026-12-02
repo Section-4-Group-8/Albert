@@ -8,8 +8,7 @@
     pillars: { education: 'Education', basic_human_needs: 'Basic Human Needs', job_creation: 'Job Creation' },
     supports: { funding: 'Funding', student_projects: 'Student projects', mentoring: 'Mentoring',
       expertise: 'Expertise', in_kind: 'In-kind' },
-    giving: { 'under-100': 'Under 100', '100-499': '100–499', '500-999': '500–999',
-      '1000-plus': '1,000 or more', 'prefer-not-to-say': 'Prefer not to say' },
+    giving: {},
     countries: { SB: 'Solomon Islands', AU: 'Australia', CA: 'Canada', CN: 'China', FJ: 'Fiji',
       FR: 'France', DE: 'Germany', ID: 'Indonesia', JP: 'Japan', KI: 'Kiribati', NZ: 'New Zealand',
       PG: 'Papua New Guinea', PH: 'Philippines', WS: 'Samoa', SG: 'Singapore', TO: 'Tonga',
@@ -46,14 +45,15 @@
         <label>University<input name="university" maxlength="160" value="${esc(values.university_name)}"></label>
         <label>Program<input name="program" maxlength="160" value="${esc(values.program_name)}"></label>
       </div>
-      <label data-giving hidden>Approximate giving range (USD)
-        <select name="giving">${options(choices.giving, values.giving_range, 'Choose a range')}</select>
+      <label data-giving hidden>Estimated giving range (optional)
+        <select name="giving">${options({ ...choices.giving, ...(values.giving_range && !Object.hasOwn(choices.giving, values.giving_range)
+          ? { [values.giving_range]: values.giving_range + ' (inactive)' } : {}) }, values.giving_range, 'Choose a range')}</select>
       </label>
       <fieldset class="inline-choice"><legend>Pillars of interest</legend>${checks(choices.pillars, 'pillars', values.pillars)}</fieldset>
       <fieldset class="inline-choice"><legend>Type of support</legend>${checks(choices.supports, 'supports', values.supports)}</fieldset>
       <label>Message<textarea name="message" required rows="5" maxlength="4000">${esc(values.message)}</textarea></label>
-      ${editing ? '' : `<label class="field-check"><input type="checkbox" name="newsletter">Send me SRCA updates.</label>
-        <label class="field-check"><input type="checkbox" name="consent" required>I agree that SRCA may contact me about this inquiry.</label>`}`;
+      ${editing ? '' : `<label class="field-check"><input type="checkbox" name="newsletter">The contact opted in to SRCA updates.</label>
+        <label class="field-check"><input type="checkbox" name="consent" required>The contact agreed that SRCA may follow up about this inquiry.</label>`}`;
 
     const input = name => container.querySelector('[name="' + name + '"]');
     const provinces = container.querySelector('datalist');
@@ -63,13 +63,9 @@
       const university = type === 'university';
       const donor = type === 'donor' || type === 'funder';
       container.querySelector('[data-university]').hidden = !university;
-      container.querySelector('[data-giving]').hidden = !donor;
+      container.querySelector('[data-giving]').hidden = !donor || (!Object.keys(choices.giving).length && !values.giving_range);
       container.querySelector('[data-country-extra]').hidden = country !== 'OTHER';
-      input('university').required = university;
-      input('program').required = university;
-      input('giving').required = donor;
       input('countryOther').required = country === 'OTHER';
-      input('organizationRole').required = Boolean(input('organization').value.trim());
       provinces.innerHTML = country === 'SB' ? [
         'Central', 'Choiseul', 'Guadalcanal', 'Honiara', 'Isabel', 'Makira-Ulawa', 'Malaita',
         'Rennell and Bellona', 'Temotu', 'Western',

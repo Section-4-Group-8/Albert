@@ -26,7 +26,8 @@ properties are not trusted.
 | New visit form and `POST /admin/visits` | Yes | Yes | Denied | Yes |
 | `POST /admin/visits/:id/review` | Yes | Yes | Denied | Denied |
 | `POST /admin/visits/:id/photos/:photo/withdraw` | Yes | Yes | Denied | Denied |
-| `/admin/kpis`, `/admin/crm` placeholder | Yes | Yes | Read only | Denied |
+| `/admin/kpis` | Yes | Yes | Read only | Denied |
+| `/admin/crm` and CRM CSV export | Yes | Denied | Denied | Denied |
 | `/admin/university-projects` and application details | Read | Read | Read | Denied |
 | University review / budget decision / report acceptance / funding record | Yes | Denied | Denied | Denied |
 
@@ -53,17 +54,9 @@ fails closed instead of becoming an unrestricted SQL filter.
 - [Luke's RBAC card](https://trello.com/c/piSfL53W) covers this shared permission
   policy and enforcement. Keep it in review until merged, deployed, and tested
   with real authorized accounts.
-- The separate `crm/` module is imported by `server.js`, but `mountCrm` is never
-  invoked. It uses a different authentication flow and the `srca` schema;
-  the active portal uses `public`. Do not enable it without coordinating schema,
-  staff identities, and permission semantics. Its current viewer behavior means
-  inquiry owners, not office-wide read-only staff. The active `/admin/crm` remains
-  a placeholder. This change does not claim to integrate that feature.
-- `crm.export`, `content.edit`, `content.publish`, and `staff.manage` are defined
-  in the policy for feature integration. Export and staff management are
-  admin-only; content edit/publish allow admin/editor. These definitions do not
-  create missing CMS/export/account-management endpoints. Future routes must
-  call `requirePermission(...)` after `staffAccess`; hiding a button is insufficient.
+- The CRM uses the existing staff session and active `public` database schema.
+  `crm.manage` gates the tab and API, and `crm.export` gates CSV downloads.
+  See [CRM setup](../CRM-setup.md) for the database migration.
 - MFA must be required and tested in the staff Cognito pool. No pool settings,
   invitations, credentials, Secrets Manager resources, or RDS grants were changed.
 - The separate restricted application database login remains deferred. This

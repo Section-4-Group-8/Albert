@@ -40,6 +40,34 @@ async function listVisits(recorderId, status, before) {
   return rows;
 }
 
+async function browseVisits(filters, photos, limit, offset) {
+  const photoFields = photos ? `,
+           p.item_id, p.alt_text, p.consent_review_complete, true AS has_file,
+           (SELECT count(*)::int FROM item_consent c WHERE c.item_id=p.item_id AND c.withdrawn_at IS NULL) AS consent_count` : '';
+  const photoJoin = photos ? `JOIN publication_item p ON p.revision_id=r.revision_id AND p.withdrawn_at IS NULL
+       JOIN visit_photo vp ON vp.item_id=p.item_id` : '';
+  const photoOrder = photos ? ', p.item_id' : '';
+  const { rows } = await getPool().query(`
+    SELECT f.entry_id, f.entry_type, i.name AS project, s.name AS location_name, r.latitude, r.longitude,
+           recorder.email_display AS recorder, r.observed_on::text AS observed_on,
+           coalesce(review.decision,'pending') AS status${photoFields}
+    ${visitRevision}
+    ${photoJoin}
+    WHERE f.entry_type IN ${recordedTypes}
+      AND ($1::bigint IS NULL OR f.recorder_id=$1)
+      AND ($2::text IS NULL OR coalesce(review.decision,'pending')=$2)
+      AND ($3::text IS NULL OR EXISTS (
+        SELECT FROM entry_revision_pillar rp WHERE rp.revision_id=r.revision_id AND rp.pillar_code=$3
+      ))
+      AND ($4::text IS NULL OR strpos(lower(concat_ws(' ', s.name, s.community_name, s.subdivision_code,
+        s.country_code, r.latitude, r.longitude)), lower($4)) > 0)
+      AND ($5::date IS NULL OR r.observed_on >= $5)
+      AND ($6::date IS NULL OR r.observed_on <= $6)
+    ORDER BY r.observed_on DESC, f.entry_id DESC${photoOrder} LIMIT $7 OFFSET $8
+  `, [filters.recorder, filters.status, filters.pillar, filters.location, filters.after, filters.before, limit, offset]);
+  return rows;
+}
+
 async function visitTotals() {
   const { rows: [totals] } = await getPool().query(`
     SELECT (SELECT count(*) FROM inquiry) AS inquiries,
@@ -355,5 +383,5 @@ async function resolveConflict(entryId, revisionId, keep, staffId) {
   });
 }
 
-module.exports = { getVisit, isVisitId, listVisits, readPhoto, resolveConflict, reviewVisit, saveVisit,
+module.exports = { browseVisits, getVisit, isVisitId, listVisits, readPhoto, resolveConflict, reviewVisit, saveVisit,
   validVisitJpeg, visitOptions, visitStatuses, visitTotals, withdrawPhoto };

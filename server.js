@@ -3,7 +3,7 @@ const path = require('node:path');
 const { existsSync, readFileSync } = require('node:fs');
 const { loadEnvFile } = require('node:process');
 const { getPool } = require('./db');
-const { mountCrm } = require('./crm');
+const { startMail } = require('./crm/mail');
 const getImpactLocations = require('./impact-locations');
 const { businesses, cards, renderProfile } = require('./business-profiles');
 const { renderInquiry, saveInquiry } = require('./inquiries');
@@ -186,7 +186,7 @@ app.post('/get-involved', async (req, res) => {
   if (req.get('Sec-Fetch-Site') === 'cross-site' || (origin && origin !== expected)) {
     throw httpError(403, 'Submit the inquiry from the SRCA website.');
   }
-  await saveInquiry(req.body ?? {});
+  if (!req.body?.website) await saveInquiry(req.body ?? {}, req.ip);
   res.redirect(303, '/get-involved/received');
 });
 app.get('/get-involved/received', (_req, res) => {
@@ -225,6 +225,7 @@ app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
   const { status, message } = responseError(error);
   if (status >= 500) logServerError(error, 'Site request failed:');
+  if (error?.retryAfter) res.set('Retry-After', String(error.retryAfter));
   res.set('Cache-Control', 'no-store').status(status);
   if (/^\/api(?:\/|$)/i.test(req.path)) return res.json({ error: message });
   if (/^\/admin(?:\/|$)/i.test(req.path)) return res.send(staffPage(layout, req, 'Request could not be completed',
@@ -235,6 +236,7 @@ app.use((error, req, res, next) => {
 });
 
 if (require.main === module) {
+  startMail(getPool, process.env);
   app.listen(port, () => console.log(`SRCA server listening on port ${port}`));
 }
 module.exports = app;

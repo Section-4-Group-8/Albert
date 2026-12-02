@@ -1,5 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { getPool } = require('./db');
+const crm = require('./crm/inquiries');
+const { rateLimit } = require('./crm/rules');
 const { escapeHtml, findOrCreateContact, httpError, input, transaction } = require('./site-data');
 
 async function inquiryOptions() {
@@ -41,7 +43,7 @@ function checkboxes(value, name) {
   return [...new Set(choices)];
 }
 
-async function saveInquiry(body) {
+async function saveInquiry(body, ip) {
   const name = input(body.name, 'name', 120);
   const email = input(body.email, 'email address', 254);
   const phone = input(body.phone, 'phone number', 40, false);
@@ -65,6 +67,10 @@ async function saveInquiry(body) {
   await transaction(async client => {
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 1))', [submission]);
     if ((await client.query('SELECT 1 FROM inquiry WHERE submission_key = $1', [submission])).rowCount) return;
+    if (process.env.CRM_MAIL_FROM) {
+      await rateLimit(client, 'intake-ip', ip || 'unknown', 20, 60);
+      await rateLimit(client, 'intake-email', email.toLowerCase(), 5, 60);
+    }
     const selected = await client.query(`
       SELECT (SELECT count(*) FROM pillar WHERE pillar_code = ANY($1::text[]))::int AS pillars,
              (SELECT count(*) FROM support_type WHERE support_code = ANY($2::text[]))::int AS support,
@@ -74,10 +80,13 @@ async function saveInquiry(body) {
       throw httpError(400, 'Choose currently available pillar, support, and giving options.');
     }
     const contactId = await findOrCreateContact(client, { name, email, phone });
-    const { rows: [{ crm_record_id: crmId }] } = await client.query(
+    await crm.lockContactRecord(client, contactId);
+    const existing = await crm.latestRecord(client, contactId);
+    const crmId = existing?.crm_record_id || (await client.query(
       'INSERT INTO crm_record (organization_name) VALUES ($1) RETURNING crm_record_id', [organization],
-    );
-    await client.query('INSERT INTO crm_contact (crm_record_id, contact_id) VALUES ($1, $2)', [crmId, contactId]);
+    )).rows[0].crm_record_id;
+    await client.query('INSERT INTO crm_contact (crm_record_id, contact_id) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [crmId, contactId]);
     const { rows: [{ inquiry_id: inquiryId }] } = await client.query(`
       INSERT INTO inquiry (contact_id, crm_record_id, inquiry_type, country_code, giving_range_code,
           university_name, message, contact_consent_at, source_path, submission_key)
@@ -85,6 +94,13 @@ async function saveInquiry(body) {
     `, [contactId, crmId, type, country, giving, type === 'university' ? organization : null, message, submission]);
     await client.query('INSERT INTO inquiry_pillar SELECT $1, unnest($2::text[])', [inquiryId, pillars]);
     await client.query('INSERT INTO inquiry_support SELECT $1, unnest($2::text[])', [inquiryId, support]);
+    if (process.env.CRM_MAIL_FROM) {
+      await client.query(
+        "INSERT INTO public.crm_email_outbox (inquiry_id,kind,recipient) VALUES ($1,'acknowledgment',$2)",
+        [inquiryId, email.toLowerCase()]
+      );
+      await crm.queueOwner(client, inquiryId, await crm.selectExistingOwner(client, crmId));
+    }
   });
 }
 

@@ -1,14 +1,14 @@
 const { createHash } = require('node:crypto');
+const { httpError } = require('../request-errors');
 
 const types = ['donor', 'funder', 'university', 'business', 'volunteer_mentor', 'other'];
 const pillars = ['education', 'basic_human_needs', 'job_creation'];
 const supports = ['funding', 'student_projects', 'mentoring', 'expertise', 'in_kind'];
 const statuses = ['new', 'contacted', 'in_conversation', 'partner_donor', 'closed'];
 const reviewStatuses = ['pending', 'approved', 'rejected'];
-const givingRanges = ['under-100', '100-499', '500-999', '1000-plus', 'prefer-not-to-say'];
 
 function fail(status, message) {
-  throw Object.assign(new Error(message), { status });
+  throw httpError(status, message);
 }
 
 function text(value, label, max, required = false) {
@@ -78,7 +78,7 @@ function inquiry(body) {
   const country = text(body.country, 'Country code', 2, true).toUpperCase();
   if (!/^[A-Z]{2}$/.test(country)) fail(400, 'Choose a country.');
   const organization = text(body.organization, 'Organization', 160);
-  const organizationRole = text(body.organizationRole, 'Organization role', 100, Boolean(organization));
+  const organizationRole = text(body.organizationRole, 'Organization role', 100);
   if (body.consent !== true) fail(400, 'Confirm that SRCA can contact you about this inquiry.');
   return {
     type, country, organization, organizationRole,
@@ -87,9 +87,9 @@ function inquiry(body) {
     phone: text(body.phone, 'Phone', 40),
     region: text(body.region, 'State or province', 80),
     message: text(body.message, 'Message', 4000, true),
-    university: type === 'university' ? text(body.university, 'University', 160, true) : null,
-    program: type === 'university' ? text(body.program, 'Program', 160, true) : null,
-    giving: ['donor', 'funder'].includes(type) ? choice(body.giving, givingRanges, 'giving range') : null,
+    university: type === 'university' ? text(body.university, 'University', 160) : null,
+    program: type === 'university' ? text(body.program, 'Program', 160) : null,
+    giving: ['donor', 'funder'].includes(type) ? text(body.giving, 'Giving range', 80) : null,
     pillars: selections(body.pillars, pillars, 'pillar'),
     supports: selections(body.supports, supports, 'support type'),
     newsletter: body.newsletter === true,
@@ -114,7 +114,7 @@ async function transaction(pool, operation) {
 async function rateLimit(pool, namespace, value, cap, minutes) {
   const hash = createHash('sha256').update(namespace + '\0' + value).digest('hex');
   const { rows } = await pool.query(
-    `INSERT INTO srca.crm_request_limit AS bucket (key, expires_at, request_count)
+    `INSERT INTO public.crm_request_limit AS bucket (key, expires_at, request_count)
      VALUES ($1, now() + $2 * interval '1 minute', 1)
      ON CONFLICT (key) DO UPDATE SET
        expires_at = CASE WHEN bucket.expires_at <= now() THEN EXCLUDED.expires_at ELSE bucket.expires_at END,
@@ -123,8 +123,8 @@ async function rateLimit(pool, namespace, value, cap, minutes) {
     [hash, minutes, cap]
   );
   if (rows[0].request_count > cap) {
-    throw Object.assign(new Error('Too many attempts. Please try again a little later.'), {
-      status: 429, retryAfter: rows[0].retry_after,
+    throw Object.assign(httpError(429, 'Too many attempts. Please try again a little later.'), {
+      retryAfter: rows[0].retry_after,
     });
   }
 }

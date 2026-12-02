@@ -148,7 +148,7 @@ async function request(url, person, method = 'GET', body = {}) {
 
 test('policy denies unknown roles/permissions and missing field-staff identity', () => {
   for (const role of [undefined, '', 'owner', '__proto__', 'ADMIN']) {
-    for (const permission of ['portal.read', 'visits.create', 'visits.review', 'office.read', 'crm.export', 'content.publish']) {
+    for (const permission of ['portal.read', 'visits.create', 'visits.review', 'office.read', 'crm.manage', 'crm.export', 'content.publish']) {
       assert.equal(can({ role }, permission), false);
     }
     assert.throws(() => visitRecorder({ role }), { status: 403 });
@@ -157,6 +157,7 @@ test('policy denies unknown roles/permissions and missing field-staff identity',
   assert.throws(() => requirePermission('invented.permission'));
   assert.throws(() => visitRecorder({ role: 'field_staff' }), { status: 403 });
   for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
+    assert.equal(can({ role }, 'crm.manage'), role === 'admin');
     assert.equal(can({ role }, 'crm.export'), role === 'admin');
     assert.equal(can({ role }, 'content.publish'), ['admin', 'editor'].includes(role));
   }
@@ -186,7 +187,20 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
     assert.equal(html.includes('href="/admin/university-projects"'), role !== 'field_staff');
     assert.deepEqual(calls[0], ['list', role === 'field_staff' ? '1' : null]);
     assert.equal((await request('/admin/kpis', who)).status, role === 'field_staff' ? 403 : 200);
-    assert.equal((await request('/admin/crm', who)).status, role === 'field_staff' ? 403 : 200);
+    assert.equal(html.includes('href="/admin/crm"'), role === 'admin');
+    const crm = await request('/admin/crm', who);
+    assert.equal(crm.status, role === 'admin' ? 200 : 403);
+    const session = await request('/admin/crm/api/me', who);
+    assert.equal(session.status, role === 'admin' ? 200 : 403);
+    if (role === 'admin') {
+      assert.match(await crm.text(), /id="crm-workspace"/);
+      assert.equal((await session.json()).csrf, 'test-csrf');
+    } else {
+      assert.equal((await request('/admin/crm/api/inquiries/export', who)).status, 403);
+    }
+    const rejected = await request('/admin/crm/api/inquiries', who, 'POST');
+    assert.equal(rejected.status, 403);
+    assert.match((await rejected.json()).error, role === 'admin' ? /Reload the form/ : /staff role/);
     const invite = await request('/admin/staff/invite', who);
     assert.equal(invite.status, role === 'admin' ? 200 : 403);
     if (role === 'admin') assert.match(await invite.text(), /Send invitation/);

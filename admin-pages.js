@@ -6,6 +6,7 @@ const { checkCsrf, registerStaffAuth, staffAccess } = require('./project-auth');
 const { can, requirePermission, visitRecorder } = require('./staff-permissions');
 const invitations = require('./staff-invitations');
 const { responseError } = require('./request-errors');
+const { registerCrmRoutes } = require('./crm');
 
 const portal = '/admin';
 const visitList = portal + '/visits';
@@ -25,11 +26,12 @@ const consentRoles = { self: 'person shown', guardian: 'parent or guardian', aut
 const date = value => dateFormat.format(new Date(value + 'T00:00:00Z'));
 const badge = value => `<span class="staff-status ${h(value)}">${h(visits.visitStatuses[value])}</span>`;
 
-function staffPage(layout, req, title, body, tab) {
+function staffPage(layout, req, title, body, tab, assets = '') {
   const staff = req.staff;
   const tabs = staff ? [
     [portal, 'Home'], [visitList, 'Visits'],
-    ...(can(staff, 'office.read') ? [[kpis, 'KPIs'], [crm, 'CRM']] : []),
+    ...(can(staff, 'office.read') ? [[kpis, 'KPIs']] : []),
+    ...(can(staff, 'crm.manage') ? [[crm, 'CRM']] : []),
     ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
     ...(can(staff, 'staff.manage') ? [[invite, 'Invite user']] : []),
   ] : [];
@@ -47,7 +49,7 @@ function staffPage(layout, req, title, body, tab) {
     <div class="container staff-content">${body}</div></main>`;
   const values = {
     title: h(title) + ' | SRCA Staff', description: 'SRCA staff portal',
-    head: '<meta name="robots" content="noindex, nofollow"><link rel="stylesheet" href="/admin.css">',
+    head: '<meta name="robots" content="noindex, nofollow"><link rel="stylesheet" href="/admin.css">' + assets,
     header, main, footer,
   };
   return layout.replace('<body>', '<body class="staff-page">')
@@ -331,8 +333,7 @@ function registerAdminRoutes(app, layout) {
       <section class="staff-panel"><h2>Visits logged by field staff</h2><p class="staff-count">${count(totals.field_visits)}</p></section>
     </div>`, kpis);
   });
-  app.get(crm, staffAccess, officeOnly, (req, res) => send(req, res, 'CRM',
-    '<p>The CRM will be available here when it’s built.</p>', crm));
+  registerCrmRoutes(app, crm, (req, res, body, assets) => res.send(staffPage(layout, req, 'CRM', body, crm, assets)));
 }
 
 module.exports = { registerAdminRoutes, staffPage };

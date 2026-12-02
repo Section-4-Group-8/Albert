@@ -7,7 +7,7 @@ Express site for Solomon Rise & Care Association. Run `npm start` and open
 
 Run the SQL as the database owner. For a new database, apply `database/schema.sql`
 first. Then apply `database/site-integration.sql`, `database/admin-visits.sql`,
-`database/staff-invitations.sql`, and `database/seed.sql` in that order. On an
+`database/staff-invitations.sql`, `database/admin-crm.sql`, and `database/seed.sql` in that order. On an
 existing database, apply the missing migrations in the same order. Use a login with
 membership in `srca_app_role` for the web server.
 
@@ -27,6 +27,8 @@ Test the database settings with `node db.js`. Without RDS, informational pages
 still render the current site copy. Database-driven listings and forms show an
 unavailable message until they can connect. Empty database results have their
 own page states.
+
+See [CRM setup](CRM-setup.md) for the protected CRM tab and optional email delivery.
 
 ## University project sign-in
 

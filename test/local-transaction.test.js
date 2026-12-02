@@ -23,7 +23,8 @@ test('local PostgreSQL rolls back partial inquiry writes after a late constraint
       CREATE TEMP TABLE crm_contact (crm_record_id bigint, contact_id bigint);
       CREATE TEMP TABLE inquiry (inquiry_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         contact_id bigint, crm_record_id bigint, inquiry_type text, country_code text, giving_range_code text,
-        university_name text, message text, contact_consent_at timestamptz, source_path text, submission_key uuid UNIQUE);
+        university_name text, message text, contact_consent_at timestamptz, source_path text, submission_key uuid UNIQUE,
+        crm_archived_at timestamptz, submitted_at timestamptz DEFAULT now());
       CREATE TEMP TABLE inquiry_pillar (inquiry_id bigint, pillar_code text);
       CREATE TEMP TABLE inquiry_support (inquiry_id bigint, support_code text, CONSTRAINT test_late_failure CHECK (false));
       INSERT INTO pillar VALUES ('education'); INSERT INTO support_type VALUES ('mentoring');
