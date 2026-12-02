@@ -51,6 +51,8 @@ async function findOrCreateContact(client, { name, email, phone = null }) {
 }
 
 function mediaUrl(storageKey) {
+  const visitPhoto = typeof storageKey === 'string' && /^visit-photo\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(storageKey);
+  if (visitPhoto) return '/media/visit-photos/' + visitPhoto[1];
   if (!storageKey || !process.env.SRCA_MEDIA_BASE_URL) return null;
   const parts = storageKey.split('/');
   if (parts.some(part => !part || part === '.' || part === '..' || /[\\\x00-\x1f]/.test(part))) return null;

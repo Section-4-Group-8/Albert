@@ -5,44 +5,54 @@ const { getPool } = require('./db');
 const { httpError } = require('./site-data');
 
 const boardUrl = '/university-projects';
-const reviewUrl = '/admin/university-projects';
 const cookieName = 'srca.sid';
+const staffCookieName = 'srca.staff.sid';
 const randomToken = () => randomBytes(32).toString('base64url');
-let sessionMiddleware;
-let keys;
+const sessionMiddleware = new Map();
+const keysByIssuer = new Map();
 
-function settings() {
-  const { SRCA_SITE_ORIGIN, COGNITO_DOMAIN, COGNITO_ISSUER, COGNITO_CLIENT_ID, COGNITO_CLIENT_SECRET, SRCA_SESSION_SECRET } = process.env;
-  if (!SRCA_SITE_ORIGIN || !COGNITO_DOMAIN || !COGNITO_ISSUER || !COGNITO_CLIENT_ID || !SRCA_SESSION_SECRET) {
+function settings(staff = false) {
+  const { SRCA_SITE_ORIGIN, SRCA_SESSION_SECRET } = process.env;
+  const prefix = staff ? 'STAFF_COGNITO_' : 'COGNITO_';
+  const domain = process.env[prefix + 'DOMAIN'];
+  const issuer = process.env[prefix + 'ISSUER'];
+  const clientId = process.env[prefix + 'CLIENT_ID'];
+  const clientSecret = process.env[prefix + 'CLIENT_SECRET'];
+  if (!SRCA_SITE_ORIGIN || !domain || !issuer || !clientId || !SRCA_SESSION_SECRET) {
     throw httpError(503, 'Sign-in is temporarily unavailable.');
   }
   const origin = new URL(SRCA_SITE_ORIGIN);
   const localHttp = origin.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(origin.hostname);
   if ((!localHttp && origin.protocol !== 'https:') || origin.origin !== SRCA_SITE_ORIGIN
-      || !/^https:\/\/[^/?#@]+$/.test(COGNITO_DOMAIN) || !/^https:\/\/[^/?#@]+\/[\w-]+$/.test(COGNITO_ISSUER)
+      || !/^https:\/\/[^/?#@]+$/.test(domain) || !/^https:\/\/[^/?#@]+\/[\w-]+$/.test(issuer)
+      || (staff && (issuer === process.env.COGNITO_ISSUER || domain === process.env.COGNITO_DOMAIN))
       || SRCA_SESSION_SECRET.length < 32) {
     throw httpError(503, 'Sign-in configuration is incomplete.');
   }
   return {
-    origin: origin.origin, secure: !localHttp, domain: COGNITO_DOMAIN, issuer: COGNITO_ISSUER,
-    clientId: COGNITO_CLIENT_ID, clientSecret: COGNITO_CLIENT_SECRET, sessionSecret: SRCA_SESSION_SECRET,
-    callbackUrl: origin.origin + '/auth/callback',
+    origin: origin.origin, secure: !localHttp, domain, issuer,
+    clientId, clientSecret, sessionSecret: SRCA_SESSION_SECRET,
+    callbackUrl: origin.origin + (staff ? '/admin/auth/callback' : '/auth/callback'),
   };
 }
 
-function sessions(req, res, next) {
-  const config = settings();
+function sessionFor(req, res, next, staff) {
+  const config = settings(staff);
+  const name = staff ? staffCookieName : cookieName;
   res.set('Cache-Control', 'no-store');
-  sessionMiddleware ??= session({
-    name: cookieName,
+  if (!sessionMiddleware.has(name)) sessionMiddleware.set(name, session({
+    name,
     secret: config.sessionSecret,
     store: new PgStore({ pool: getPool(), tableName: 'site_session', schemaName: 'public' }),
     saveUninitialized: false,
     resave: false,
-    cookie: { httpOnly: true, secure: config.secure, sameSite: 'lax', maxAge: 60 * 60 * 1000 },
-  });
-  return sessionMiddleware(req, res, next);
+    cookie: { path: staff ? '/admin' : '/', httpOnly: true, secure: config.secure, sameSite: 'lax', maxAge: 60 * 60 * 1000 },
+  }));
+  return sessionMiddleware.get(name)(req, res, next);
 }
+
+const sessions = (req, res, next) => sessionFor(req, res, next, false);
+const staffSessions = (req, res, next) => sessionFor(req, res, next, true);
 
 function sameToken(actual, expected) {
   if (typeof actual !== 'string' || typeof expected !== 'string' || actual.length !== expected.length) return false;
@@ -76,6 +86,7 @@ async function checkIdToken(token, nonce, config) {
       || !sameToken(claims.nonce, nonce) || typeof claims.sub !== 'string' || !claims.sub) {
     throw httpError(401, 'Sign-in could not be verified.');
   }
+  let keys = keysByIssuer.get(config.issuer);
   if (!keys || keys.expires < Date.now() || (!keys.byId.has(header.kid) && keys.refreshAfter < Date.now())) {
     const response = await fetch(config.issuer + '/.well-known/jwks.json', {
       redirect: 'error', signal: AbortSignal.timeout(5000),
@@ -88,6 +99,7 @@ async function checkIdToken(token, nonce, config) {
       expires: Date.now() + 60 * 60 * 1000,
       refreshAfter: Date.now() + 30 * 1000,
     };
+    keysByIssuer.set(config.issuer, keys);
   }
   const key = keys.byId.get(header.kid);
   if (!key || !verify('RSA-SHA256', Buffer.from(parts.slice(0, 2).join('.')), key, Buffer.from(parts[2], 'base64url'))) {
@@ -100,8 +112,8 @@ async function checkIdToken(token, nonce, config) {
   };
 }
 
-async function start(req, res, destination) {
-  const config = settings();
+async function start(req, res, destination, staff = false) {
+  const config = settings(staff);
   const pending = { state: randomToken(), nonce: randomToken(), verifier: randomToken(), destination, expires: Date.now() + 600000 };
   req.session.login = pending;
   await sessionCall(req, 'save');
@@ -112,10 +124,11 @@ async function start(req, res, destination) {
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(pending.verifier).digest('base64url'),
   }).toString();
+  if (staff) url.searchParams.set('prompt', 'login');
   res.redirect(url.href);
 }
 
-async function callback(req, res) {
+async function callback(req, res, staff = false) {
   const pending = req.session.login;
   if (!pending || pending.expires <= Date.now() || !sameToken(req.query.state, pending.state)
       || typeof req.query.code !== 'string') {
@@ -123,7 +136,7 @@ async function callback(req, res) {
   }
   delete req.session.login;
   await sessionCall(req, 'save');
-  const config = settings();
+  const config = settings(staff);
   const body = new URLSearchParams({
     grant_type: 'authorization_code', code: req.query.code, code_verifier: pending.verifier,
     redirect_uri: config.callbackUrl, client_id: config.clientId,
@@ -135,6 +148,10 @@ async function callback(req, res) {
   if (!response.ok) throw httpError(401, 'Sign-in could not be completed. Start sign-in again.');
   const { id_token: token } = await response.json();
   const identity = await checkIdToken(token, pending.nonce, config);
+  if (staff) {
+    const account = await findStaff(identity);
+    if (!account) throw httpError(403, 'Use a verified email on an active staff invitation.');
+  }
   await sessionCall(req, 'regenerate');
   req.session.identity = identity;
   req.session.csrf = randomToken();
@@ -146,7 +163,6 @@ function signedIn(req, res, next) {
   const identity = req.session.identity;
   if (!identity || identity.exp * 1000 <= Date.now()) {
     if (req.method === 'GET') {
-      if (req.path.startsWith('/admin')) return res.redirect('/staff/login');
       const params = new URLSearchParams();
       if (typeof req.query.opportunity === 'string') params.set('opportunity', req.query.opportunity);
       return res.redirect('/university-projects/sign-in' + (params.size ? '?' + params : ''));
@@ -157,14 +173,39 @@ function signedIn(req, res, next) {
   next();
 }
 
-async function staffOnly(req, _res, next) {
+async function findStaff(identity) {
+  if (!identity?.email) return null;
   const { rows: [staff] } = await getPool().query(`
-    SELECT staff_id FROM staff_user
-    WHERE identity_provider_subject = $1 AND active AND role IN ('admin', 'editor')
-  `, [req.identity.sub]);
-  if (!staff) throw httpError(403, 'A reviewer account is required to access this page.');
+    SELECT staff_id, role FROM staff_user
+    WHERE identity_provider_subject = $1 AND email_normalized = $2 AND active
+  `, [identity.sub, identity.email.trim().toLowerCase()]);
+  return staff;
+}
+
+async function staffSignedIn(req, res, next) {
+  const identity = req.session.identity;
+  if (!identity || identity.exp * 1000 <= Date.now()) {
+    if (req.method === 'GET') return res.redirect('/admin/login');
+    throw httpError(401, 'Sign in again and retry your change.');
+  }
+  const staff = await findStaff(identity);
+  if (!staff) throw httpError(403, 'An active staff account is required.');
+  req.staff = staff;
   req.staffId = staff.staff_id;
   next();
+}
+
+function adminOnly(req, _res, next) {
+  if (req.staff.role !== 'admin') throw httpError(403, 'An administrator account is required.');
+  next();
+}
+
+function staffAccess(req, res, next) {
+  if (!req.headers.cookie?.split(';').some(cookie => cookie.trimStart().startsWith(staffCookieName + '='))) {
+    if (req.method === 'GET' || req.method === 'HEAD') return res.redirect('/admin/login');
+    throw httpError(401, 'Sign in again and retry your change.');
+  }
+  return staffSessions(req, res, error => error ? next(error) : staffSignedIn(req, res, next).catch(next));
 }
 
 function checkCsrf(req, _res, next) {
@@ -178,8 +219,7 @@ function registerAuth(app) {
       ? '?opportunity=' + req.query.opportunity : '';
     return start(req, res, boardUrl + '/team' + selected);
   });
-  app.get('/staff/login', sessions, (req, res) => start(req, res, reviewUrl));
-  app.get('/auth/callback', sessions, callback);
+  app.get('/auth/callback', sessions, (req, res) => callback(req, res));
   app.post('/auth/logout', sessions, signedIn, checkCsrf, async (req, res) => {
     const config = settings();
     await sessionCall(req, 'destroy');
@@ -190,4 +230,18 @@ function registerAuth(app) {
   });
 }
 
-module.exports = { checkCsrf, registerAuth, sessions, signedIn, staffOnly };
+function registerStaffAuth(app) {
+  app.get('/staff/login', (_req, res) => res.redirect('/admin/login'));
+  app.get('/admin/auth/start', staffSessions, (req, res) => start(req, res, '/admin', true));
+  app.get('/admin/auth/callback', staffSessions, (req, res) => callback(req, res, true));
+  app.post('/admin/logout', staffSessions, checkCsrf, async (req, res) => {
+    const config = settings(true);
+    await sessionCall(req, 'destroy');
+    res.clearCookie(staffCookieName, { path: '/admin', secure: config.secure, httpOnly: true, sameSite: 'lax' });
+    const url = new URL('/logout', config.domain);
+    url.search = new URLSearchParams({ client_id: config.clientId, logout_uri: config.origin + '/admin/login' }).toString();
+    res.redirect(303, url.href);
+  });
+}
+
+module.exports = { adminOnly, checkCsrf, registerAuth, registerStaffAuth, sessions, signedIn, staffAccess };

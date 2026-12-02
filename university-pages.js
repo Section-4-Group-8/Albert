@@ -1,5 +1,5 @@
 const { getPool } = require('./db');
-const { checkCsrf, registerAuth, sessions, signedIn, staffOnly } = require('./project-auth');
+const { adminOnly, checkCsrf, registerAuth, sessions, signedIn, staffAccess } = require('./project-auth');
 const { displayDate, escapeHtml: h, httpError, paragraphs, recordId } = require('./site-data');
 const {
   acceptReport, applications, criteriaFor, milestonesFor, opportunities, recordRelease, recordReview, reviewScores,
@@ -152,11 +152,11 @@ function registerUniversityRoutes(app, { readView, renderPage }) {
     res.redirect(303, team + '/applications/' + id);
   });
 
-  app.get(admin, sessions, signedIn, staffOnly, async (req, res) => {
+  app.get(admin, staffAccess, adminOnly, async (req, res) => {
     const records = applicationList(await applications(), admin);
     send(res, 'University project review', readView('university-project-review')
       .replace('{{applicationRecords}}', () => records)
-      .replace('{{signOut}}', () => form('/auth/logout', req.session.csrf, '', 'Sign out')));
+      .replace('{{signOut}}', () => form('/admin/logout', req.session.csrf, '', 'Sign out')));
   });
 
   async function detail(req, res, reviewing) {
@@ -182,8 +182,8 @@ function registerUniversityRoutes(app, { readView, renderPage }) {
   }
 
   app.get(team + '/applications/:id', sessions, signedIn, (req, res) => detail(req, res, false));
-  app.get(admin + '/:id', sessions, signedIn, staffOnly, (req, res) => detail(req, res, true));
-  app.post(admin + '/:id/review', sessions, signedIn, staffOnly, checkCsrf, async (req, res) => {
+  app.get(admin + '/:id', staffAccess, adminOnly, (req, res) => detail(req, res, true));
+  app.post(admin + '/:id/review', staffAccess, adminOnly, checkCsrf, async (req, res) => {
     const id = recordId(req.params.id);
     await recordReview(id, req.staffId, req.body);
     res.redirect(303, admin + '/' + id);
@@ -194,7 +194,7 @@ function registerUniversityRoutes(app, { readView, renderPage }) {
     res.redirect(303, team + '/applications/' + id);
   });
   for (const [action, handler] of [['accept', acceptReport], ['release', recordRelease]]) {
-    app.post(`${admin}/:id/milestones/:milestone/${action}`, sessions, signedIn, staffOnly, checkCsrf, async (req, res) => {
+    app.post(`${admin}/:id/milestones/:milestone/${action}`, staffAccess, adminOnly, checkCsrf, async (req, res) => {
       const id = recordId(req.params.id);
       await handler(id, recordId(req.params.milestone), req.staffId, req.body);
       res.redirect(303, admin + '/' + id);

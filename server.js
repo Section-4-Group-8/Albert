@@ -9,6 +9,7 @@ const { businesses, cards, renderProfile } = require('./business-profiles');
 const { renderInquiry, saveInquiry } = require('./inquiries');
 const { applySections, documents, escapeHtml, fieldResults, httpError, publishedSections, recordId, sectionMarkup } = require('./site-data');
 const { registerUniversityRoutes } = require('./university-pages');
+const { registerAdminRoutes, staffPage } = require('./admin-pages');
 
 const envFile = path.join(__dirname, '.env');
 if (existsSync(envFile)) loadEnvFile(envFile);
@@ -22,7 +23,11 @@ if (process.env.SRCA_TRUST_PROXY_HOPS) {
   if (!Number.isInteger(hops) || hops < 1) throw new Error('SRCA_TRUST_PROXY_HOPS must be a positive integer.');
   app.set('trust proxy', hops);
 }
-app.use(express.urlencoded({ extended: false, limit: '48kb' }));
+const parseForm = express.urlencoded({ extended: false, limit: '48kb' });
+app.use((req, res, next) => {
+  if (req.method === 'POST' && /^\/admin\/visits\/?$/i.test(req.path)) return next();
+  return parseForm(req, res, next);
+});
 
 const canonicalPages = {
   accountability: '/accountability', businesses: '/businesses', 'get-involved': '/get-involved',
@@ -209,6 +214,7 @@ for (const [page, pillar] of Object.entries({
   });
 }
 
+registerAdminRoutes(app, layout);
 registerUniversityRoutes(app, { readView, renderPage });
 
 app.use((error, req, res, next) => {
@@ -219,6 +225,8 @@ app.use((error, req, res, next) => {
   if (status >= 500) console.error('Site request failed:', error.code || error.message);
   res.set('Cache-Control', 'no-store').status(status);
   if (req.path.startsWith('/api/')) return res.json({ error: message });
+  if (/^\/admin(?:\/|$)/i.test(req.path)) return res.send(staffPage(layout, req, 'Request could not be completed',
+    `<p>${escapeHtml(message)}</p><p><a href="/admin">Return to the staff portal</a></p>`));
   return res.send(renderPage('error', 'SRCA', 'SRCA request status', '',
     `<main id="main-content" class="container section-spacing"><h1>${status === 503 ? 'Temporarily unavailable' : 'Request could not be completed'}</h1>
       <p>${escapeHtml(message)}</p><p><a href="/">Return home</a></p></main>`));

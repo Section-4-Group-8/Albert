@@ -1,0 +1,234 @@
+const { randomUUID } = require('node:crypto');
+const { urlencoded } = require('express');
+const { escapeHtml: h, httpError } = require('./site-data');
+const visits = require('./admin-visit-data');
+const { adminOnly, checkCsrf, registerStaffAuth, staffAccess } = require('./project-auth');
+
+const portal = '/admin';
+const visitList = portal + '/visits';
+const newVisit = visitList + '/new';
+const kpis = portal + '/kpis';
+const crm = portal + '/crm';
+const canReview = staff => staff.role === 'admin';
+const canCreate = staff => staff.role !== 'viewer';
+const ownOnly = staff => ['field_staff', 'editor'].includes(staff.role) ? staff.staff_id : null;
+const csrf = req => `<input type="hidden" name="csrf" value="${h(req.session.csrf)}">`;
+const dateFormat = new Intl.DateTimeFormat('en-SB', { dateStyle: 'medium', timeZone: 'UTC' });
+const consentDateFormat = new Intl.DateTimeFormat('en-SB', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Pacific/Guadalcanal',
+});
+const consentRoles = { self: 'person shown', guardian: 'parent or guardian', authorized_representative: 'authorized representative' };
+const date = value => dateFormat.format(new Date(value + 'T00:00:00Z'));
+const badge = value => `<span class="staff-status ${h(value)}">${h(visits.visitStatuses[value])}</span>`;
+
+function staffPage(layout, req, title, body, tab) {
+  const staff = req.staff;
+  const tabs = staff ? [
+    [portal, 'Home'], [visitList, 'Visits'],
+    ...(!ownOnly(staff) ? [[kpis, 'KPIs'], [crm, 'CRM']] : []),
+  ] : [];
+  const navigation = tabs.length ? `<nav class="staff-tabs" aria-label="Staff navigation">
+    <ul class="container nav-list">${tabs.map(([url, label]) => `<li><a href="${url}"${url === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul>
+  </nav>` : '';
+  const header = `<a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header staff-header"><div class="container header-layout">
+      <a class="brand" href="/admin" aria-label="SRCA Staff portal"><img src="/assets/srca-full-color.svg" width="370" height="104" alt=""></a>
+      ${staff ? `<form method="post" action="/admin/logout">${csrf(req)}<button class="button" type="submit">Sign out</button></form>` : ''}
+    </div></header>${navigation}`;
+  const footer = '<footer class="site-footer staff-footer"><div class="container"><p>Solomon Rise &amp; Care Association · Staff portal</p></div></footer>';
+  const main = `<main id="main-content" tabindex="-1">
+    <section class="hero"><div class="container staff-intro"><h1>${h(title)}</h1></div></section>
+    <div class="container staff-content">${body}</div></main>`;
+  const values = {
+    title: h(title) + ' | SRCA Staff', description: 'SRCA staff portal',
+    head: '<meta name="robots" content="noindex, nofollow"><link rel="stylesheet" href="/admin.css">',
+    header, main, footer,
+  };
+  return layout.replace('<body>', '<body class="staff-page">')
+    .replace('<script src="/site.js" defer></script>', '')
+    .replace(/{{(\w+)}}/g, (_, key) => values[key]);
+}
+
+function listing(rows, status) {
+  const options = Object.entries(visits.visitStatuses).map(([value, label]) =>
+    `<option value="${value}"${value === status ? ' selected' : ''}>${label}</option>`).join('');
+  const lastId = rows[49]?.entry_id;
+  const more = rows.length > 50 ? `<p><a href="${visitList}?${h(new URLSearchParams({ ...(status ? { status } : {}), before: lastId }))}">Next page</a></p>` : '';
+  const table = rows.length ? `<div class="staff-table" tabindex="0" role="region" aria-label="Visit records">
+    <table><thead><tr><th scope="col">Project or business</th><th scope="col">Date</th>
+      <th scope="col">Site</th><th scope="col">Recorded by</th><th scope="col">Status</th></tr></thead>
+    <tbody>${rows.slice(0, 50).map(row => `<tr><td><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a></td>
+      <td><time datetime="${h(row.observed_on)}">${h(date(row.observed_on))}</time></td>
+      <td>${h(row.site || '—')}</td><td>${h(row.recorder)}</td><td>${badge(row.status)}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p>No visits match this view.</p>';
+  return `<form class="staff-actions" action="${visitList}" method="get">
+    <div class="staff-field"><label for="visit-status">Status</label><select id="visit-status" name="status">
+      <option value="">All statuses</option>${options}</select></div><button class="button" type="submit">Filter</button>
+    </form>${table}${more}`;
+}
+
+function visitForm(req, options, error) {
+  const body = req.body || {};
+  const selected = (key, value) => String(body[key]) === String(value) ? ' selected' : '';
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Pacific/Guadalcanal' }).format(new Date());
+  if (!options.initiatives.length || !options.pillars.length) {
+    return '<p>Add projects or businesses and pillars to the database before logging a visit.</p>';
+  }
+  return `<form id="staff-visit-form" class="staff-panel staff-stack staff-narrow" method="post" action="${visitList}">
+    ${error ? `<p class="staff-notice" role="alert">${h(error)}${body.photos ? ' Attach the photos and enter their consent details again.' : ''}</p>` : ''}
+    ${csrf(req)}<input type="hidden" name="entry_id" value="${h(visits.isVisitId(body.entry_id) ? body.entry_id : randomUUID())}">
+    <div class="staff-field"><label for="initiative">Project or business (required)</label>
+      <select id="initiative" name="initiative_id" required><option value="">Select a project or business</option>
+        ${options.initiatives.map(row => `<option value="${h(row.initiative_id)}"${selected('initiative_id', row.initiative_id)}>${h(row.name)} (${h(row.initiative_kind)})</option>`).join('')}
+      </select></div>
+    <div class="staff-field"><label for="observed-on">Visit date (required)</label><input id="observed-on" name="observed_on" type="date" value="${h(body.observed_on || today)}" required></div>
+    <div class="staff-field"><label for="site">Site</label><select id="site" name="site_id"><option value="">Select a site</option>
+      ${options.sites.map(row => `<option value="${h(row.site_id)}"${selected('site_id', row.site_id)}>${h(row.name)}</option>`).join('')}
+    </select></div>
+    <fieldset class="staff-field"><legend>Pillars (select at least one)</legend>
+      ${options.pillars.map(row => `<label class="staff-check"><input name="pillars" type="checkbox" value="${h(row.pillar_code)}"${[body.pillars].flat().includes(row.pillar_code) ? ' checked' : ''}>${h(row.label)}</label>`).join('')}
+    </fieldset>
+    <fieldset class="staff-field"><legend>Visit location (required)</legend>
+      <div class="staff-grid">${['latitude', 'longitude'].map(label => `<div class="staff-field"><label for="${label}">${label[0].toUpperCase() + label.slice(1)}</label>
+        <input id="${label}" name="${label}" type="number" min="${label === 'latitude' ? -90 : -180}" max="${label === 'latitude' ? 90 : 180}" step="0.000001" value="${h(body[label])}" required></div>`).join('')}</div>
+      <div class="staff-actions"><button class="button" type="button" id="staff-location" hidden>Use my location</button></div>
+      <p aria-live="polite" id="staff-location-status">Allow location access or enter coordinates in decimal degrees.</p>
+    </fieldset>
+    <div class="staff-field"><label for="visit-note">Visit note</label><textarea id="visit-note" name="note" maxlength="2000" rows="4">${h(body.note)}</textarea></div>
+    <div id="staff-photos" class="staff-stack" hidden>
+      <div class="staff-field"><label for="visit-photos">Visit photos</label>
+        <p id="visit-photos-help">Add up to three photos and record consent for every identifiable person shown. Use a parent or guardian for children.</p>
+        <input id="visit-photos" type="file" accept="image/*" multiple aria-describedby="visit-photos-help">
+        <div><button id="visit-photos-clear" type="button" class="button" hidden>Remove selected photos</button></div>
+      </div><div id="visit-photo-details" class="staff-stack"></div>
+      <p id="visit-photo-status" class="staff-notice" role="status" hidden></p>
+      <input id="visit-photo-data" type="hidden" name="photos">
+    </div>
+    <div class="staff-actions"><button class="button" type="submit">Submit for review</button><a href="${visitList}">Cancel</a></div>
+  </form><script src="/admin-visit.js" defer></script>`;
+}
+
+function visitDetails(req, visit) {
+  const facts = [
+    ['Date', date(visit.observed_on)], ['Recorded by', visit.recorder], ['Site', visit.site || '—'],
+    ['Pillars', visit.pillars.join(', ')], ['Coordinates', `${visit.latitude}, ${visit.longitude}`], ['Note', visit.note || '—'],
+  ];
+  return `<p><a href="${visitList}">Back to visits</a></p>
+    <section class="staff-panel staff-stack staff-narrow">
+      <div class="staff-heading"><h2>Visit details</h2>${badge(visit.status)}</div>
+      <dl class="staff-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${h(value)}</dd></div>`).join('')}</dl>
+    </section>${visit.photos.length ? `<section class="staff-panel staff-stack"><h2>Visit photos</h2>
+      <div class="staff-grid">${visit.photos.map(photo => `<div class="staff-stack">
+        ${photo.withdrawn ? '<p>Photo withdrawn</p>' : `<img class="staff-photo" loading="lazy" src="${portal}/photos/${h(photo.item_id)}" alt="${h(photo.alt_text)}">`}
+        <p>${h(photo.alt_text)}</p><p>${photo.identifiable_people_present ? `${h(photo.consents)} consent record(s)` : 'No identifiable people reported'}</p>
+        ${photo.consentRecords?.length ? `<details><summary>View consent records</summary>
+          <ul>${photo.consentRecords.map(record => `<li>${h(record.private_name)}<br>
+            Consent from ${h(record.consent_giver_name)} (${h(consentRoles[record.consent_giver_role])})<br>
+            ${h(consentDateFormat.format(record.granted_at))} Solomon Islands time</li>`).join('')}</ul></details>` : ''}
+        ${canReview(req.staff) && !photo.withdrawn ? `<form method="post" action="${visitList}/${h(visit.entry_id)}/photos/${h(photo.item_id)}/withdraw">
+          ${csrf(req)}<button class="button" type="submit">Withdraw photo</button></form>` : ''}
+      </div>`).join('')}</div></section>` : ''}
+    ${canReview(req.staff) ? `<form class="staff-panel staff-stack staff-narrow" method="post" action="${visitList}/${h(visit.entry_id)}/review">
+      <h2>Review visit</h2>${csrf(req)}
+      <p>Approval publishes the visit’s public location and eligible photos. Visit notes and consent records stay private.</p>
+      <input type="hidden" name="revision_id" value="${h(visit.revision_id)}">
+      <input type="hidden" name="review_id" value="${h(visit.review_id)}">
+      <div class="staff-actions"><div class="staff-field"><label for="decision">Review status</label>
+        <select id="decision" name="decision">${Object.entries(visits.visitStatuses).map(([value, label]) =>
+          `<option value="${value}"${value === visit.status ? ' selected' : ''}>${label}</option>`).join('')}</select></div>
+        <button class="button" type="submit">Save status</button></div>
+    </form>` : ''}`;
+}
+
+function registerAdminRoutes(app, layout) {
+  app.use(portal, (_req, res, next) => {
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' });
+    next();
+  });
+  registerStaffAuth(app);
+  const send = (req, res, title, body, tab) => res.send(staffPage(layout, req, title, body, tab));
+  const requireCreator = (req, _res, next) => {
+    if (!canCreate(req.staff)) throw httpError(403, 'This role has read-only access.');
+    next();
+  };
+  const officeOnly = (req, _res, next) => {
+    if (ownOnly(req.staff)) throw httpError(403, 'This section is available to administrators and viewers.');
+    next();
+  };
+  const checkId = value => {
+    if (!visits.isVisitId(value)) throw httpError(404, 'Record not found.');
+    return value.toLowerCase();
+  };
+  const createLink = req => canCreate(req.staff) ? `<a class="button" href="${newVisit}">Log a visit</a>` : '';
+  const photoResponse = async (res, id, staff) => {
+    const buffer = await visits.readPhoto(checkId(id), staff);
+    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).type('image/jpeg').send(buffer);
+  };
+  app.get(portal + '/login', (req, res) => send(req, res, 'Staff sign in', `
+    <section class="staff-panel staff-stack staff-narrow">
+      <p>Sign in with your staff email, password, and the code sent to your inbox.</p>
+      <p>New staff can use the temporary password from their invitation to set up their account.</p>
+      <div><a class="button" href="/admin/auth/start">Continue to staff sign in</a></div>
+    </section>`));
+  app.get(portal, staffAccess, async (req, res) => {
+    const pending = (await visits.listVisits(ownOnly(req.staff), 'pending', null)).slice(0, 5);
+    send(req, res, 'Staff portal', `<div class="staff-heading"><h2>${ownOnly(req.staff) ? 'My pending visits' : 'Pending visits'}</h2>${createLink(req)}</div>
+      <p><a href="${visitList}">View all ${ownOnly(req.staff) ? 'my ' : ''}visits</a></p>
+      ${pending.length ? `<ul>${pending.map(row => `<li><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a> · ${h(date(row.observed_on))}</li>`).join('')}</ul>` : '<p>No visits are awaiting review.</p>'}
+      ${canReview(req.staff) ? '<p><a href="/admin/university-projects">University project review</a></p>' : ''}`, portal);
+  });
+  app.get(visitList, staffAccess, async (req, res) => {
+    const status = typeof req.query.status === 'string' && Object.hasOwn(visits.visitStatuses, req.query.status) ? req.query.status : null;
+    const before = req.query.before ? checkId(req.query.before) : null;
+    const rows = await visits.listVisits(ownOnly(req.staff), status, before);
+    send(req, res, ownOnly(req.staff) ? 'My visits' : 'Visits', `<div class="staff-heading"><h2>Visit records</h2>${createLink(req)}</div>${listing(rows, status)}`, visitList);
+  });
+  app.get(newVisit, staffAccess, requireCreator, async (req, res) => {
+    send(req, res, 'Log a visit', visitForm(req, await visits.visitOptions()), visitList);
+  });
+  app.post(visitList, staffAccess, requireCreator, urlencoded({ extended: false, limit: '2mb' }), checkCsrf, async (req, res) => {
+    try {
+      const id = await visits.saveVisit(req.body, req.staff.staff_id);
+      res.redirect(303, visitList + '/' + id);
+    } catch (error) {
+      if (error.status !== 400 && error.status !== 404) throw error;
+      res.status(400);
+      send(req, res, 'Log a visit', visitForm(req, await visits.visitOptions(), error.message), visitList);
+    }
+  });
+  app.get(visitList + '/:id', staffAccess, async (req, res) => {
+    const visit = await visits.getVisit(checkId(req.params.id), ownOnly(req.staff), canReview(req.staff));
+    send(req, res, visit.initiative, visitDetails(req, visit), visitList);
+  });
+  app.post(visitList + '/:id/review', staffAccess, adminOnly, checkCsrf, async (req, res) => {
+    const id = checkId(req.params.id);
+    try {
+      await visits.reviewVisit(id, req.body, req.staff.staff_id);
+      res.redirect(303, visitList + '/' + id);
+    } catch (error) {
+      if (error.status !== 409) throw error;
+      const visit = await visits.getVisit(id, null, true);
+      res.status(409);
+      send(req, res, visit.initiative, `<p class="staff-notice" role="alert">${h(error.message)}</p>${visitDetails(req, visit)}`, visitList);
+    }
+  });
+  app.get(portal + '/photos/:id', staffAccess, (req, res) => photoResponse(res, req.params.id, { recorderId: ownOnly(req.staff) }));
+  app.get('/media/visit-photos/:id', (req, res) => photoResponse(res, req.params.id));
+  app.post(visitList + '/:id/photos/:photo/withdraw', staffAccess, adminOnly, checkCsrf, async (req, res) => {
+    const id = checkId(req.params.id);
+    await visits.withdrawPhoto(id, checkId(req.params.photo), req.staff.staff_id);
+    res.redirect(303, visitList + '/' + id);
+  });
+  app.get(kpis, staffAccess, officeOnly, async (req, res) => {
+    const totals = await visits.visitTotals();
+    const count = value => new Intl.NumberFormat('en-SB').format(BigInt(value));
+    send(req, res, 'KPIs', `<p>All-time totals</p><div class="staff-grid">
+      <section class="staff-panel"><h2>Inquiry form submissions</h2><p class="staff-count">${count(totals.inquiries)}</p></section>
+      <section class="staff-panel"><h2>Visits logged by field staff</h2><p class="staff-count">${count(totals.field_visits)}</p></section>
+    </div>`, kpis);
+  });
+  app.get(crm, staffAccess, officeOnly, (req, res) => send(req, res, 'CRM',
+    '<p>The CRM will be available here when it’s built.</p>', crm));
+}
+
+module.exports = { registerAdminRoutes, staffPage };

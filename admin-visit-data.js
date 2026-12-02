@@ -1,0 +1,307 @@
+const { getPool } = require('./db');
+const { randomUUID } = require('node:crypto');
+const { httpError, input, recordId, transaction } = require('./site-data');
+
+const visitStatuses = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' };
+const isVisitId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+const visitRevision = `
+  FROM field_entry f
+  JOIN initiative i USING (initiative_id)
+  JOIN staff_user recorder ON recorder.staff_id = f.recorder_id
+  JOIN LATERAL (
+    SELECT r.* FROM entry_revision r
+    WHERE r.entry_id = f.entry_id
+    ORDER BY r.received_at DESC, r.revision_id DESC LIMIT 1
+  ) r ON true
+  LEFT JOIN site s USING (site_id)
+  LEFT JOIN LATERAL (
+    SELECT er.decision, er.review_id FROM entry_review er
+    WHERE er.revision_id = r.revision_id
+    ORDER BY er.reviewed_at DESC, er.review_id DESC LIMIT 1
+  ) review ON true
+`;
+
+async function listVisits(recorderId, status, before) {
+  const { rows } = await getPool().query(`
+    SELECT f.entry_id, i.name AS initiative, s.name AS site, recorder.email_display AS recorder,
+           r.observed_on::text AS observed_on, COALESCE(review.decision, 'pending') AS status
+    ${visitRevision}
+    WHERE f.entry_type = 'visit'
+      AND ($1::bigint IS NULL OR f.recorder_id = $1)
+      AND ($2::text IS NULL OR COALESCE(review.decision, 'pending') = $2)
+      AND ($3::uuid IS NULL OR (r.observed_on, f.entry_id) < (
+        SELECT cursor_revision.observed_on, cursor_revision.entry_id FROM entry_revision cursor_revision
+        WHERE cursor_revision.entry_id = $3
+        ORDER BY cursor_revision.received_at DESC, cursor_revision.revision_id DESC LIMIT 1
+      ))
+    ORDER BY r.observed_on DESC, f.entry_id DESC LIMIT 51
+  `, [recorderId, status, before]);
+  return rows;
+}
+
+async function visitTotals() {
+  const { rows: [totals] } = await getPool().query(`
+    SELECT (SELECT count(*) FROM inquiry) AS inquiries,
+           (SELECT count(*) FROM field_entry f JOIN staff_user s ON s.staff_id = f.recorder_id
+            WHERE f.entry_type = 'visit'
+              AND COALESCE(f.recorder_role_at_visit, s.role) IN ('field_staff', 'editor')) AS field_visits
+  `);
+  return totals;
+}
+
+async function visitOptions() {
+  const [initiatives, sites, pillars] = await Promise.all([
+    getPool().query('SELECT initiative_id, initiative_kind, name FROM initiative ORDER BY name'),
+    getPool().query("SELECT site_id, name FROM site WHERE country_code = 'SB' ORDER BY name"),
+    getPool().query('SELECT pillar_code, label FROM pillar ORDER BY label'),
+  ]);
+  return { initiatives: initiatives.rows, sites: sites.rows, pillars: pillars.rows };
+}
+
+async function getVisit(id, recorderId, includeConsent = false) {
+  const { rows: [visit] } = await getPool().query(`
+    SELECT f.entry_id, f.public_revision_id, i.name AS initiative, s.name AS site,
+           recorder.email_display AS recorder, r.revision_id, r.observed_on::text AS observed_on,
+           r.latitude, r.longitude, r.note, review.review_id,
+           COALESCE(review.decision, 'pending') AS status,
+           ARRAY(SELECT p.label FROM entry_revision_pillar rp JOIN pillar p USING (pillar_code)
+                 WHERE rp.revision_id = r.revision_id ORDER BY p.label) AS pillars
+    ${visitRevision}
+    WHERE f.entry_type = 'visit' AND f.entry_id = $1
+      AND ($2::bigint IS NULL OR f.recorder_id = $2)
+  `, [id, recorderId]);
+  if (!visit) throw httpError(404, 'Visit not found.');
+  visit.photos = (await getPool().query(`
+    SELECT p.item_id, p.alt_text, p.withdrawn_at IS NOT NULL AS withdrawn,
+      p.identifiable_people_present, (SELECT count(*) FROM item_consent c WHERE c.item_id = p.item_id) AS consents
+    FROM publication_item p JOIN visit_photo vp USING (item_id)
+    WHERE p.revision_id = $1 ORDER BY p.item_id
+  `, [visit.revision_id])).rows;
+  if (includeConsent && visit.photos.length) {
+    const { rows } = await getPool().query(`
+      SELECT c.item_id, s.private_name, c.consent_giver_name, c.consent_giver_role, c.granted_at
+      FROM item_consent c JOIN consent_subject s USING (subject_id)
+      WHERE c.item_id = ANY($1::uuid[]) ORDER BY c.granted_at, c.consent_id
+    `, [visit.photos.map(photo => photo.item_id)]);
+    for (const photo of visit.photos) photo.consentRecords = rows.filter(row => row.item_id === photo.item_id);
+  }
+  return visit;
+}
+
+function coordinate(raw, label, limit) {
+  if (typeof raw !== 'string' || !/^-?\d{1,3}(?:\.\d{1,6})?$/.test(raw) || Math.abs(Number(raw)) > limit) {
+    throw httpError(400, `Enter a valid ${label} with up to six decimal places.`);
+  }
+  return raw;
+}
+
+function validVisitJpeg(jpeg) {
+  if (jpeg.length < 4 || jpeg.length > 250000 || jpeg.readUInt16BE(0) !== 0xffd8
+      || jpeg.readUInt16BE(jpeg.length - 2) !== 0xffd9) return false;
+  let boundedImage = false;
+  for (let offset = 2; offset + 3 < jpeg.length;) {
+    if (jpeg[offset] !== 0xff) return false;
+    const marker = jpeg[offset + 1];
+    const length = jpeg.readUInt16BE(offset + 2);
+    if (length < 2 || offset + 2 + length > jpeg.length) return false;
+    if (marker === 0xda) {
+      if (!boundedImage) return false;
+      for (let scan = offset + 2 + length; scan < jpeg.length - 2; scan++) {
+        if (jpeg[scan] !== 0xff) continue;
+        const escaped = jpeg[++scan];
+        if (escaped !== 0 && (escaped < 0xd0 || escaped > 0xd7)) return false;
+      }
+      return true;
+    }
+    if (marker === 0xc0) {
+      if (length < 8 || boundedImage) return false;
+      const height = jpeg.readUInt16BE(offset + 5);
+      const width = jpeg.readUInt16BE(offset + 7);
+      if (width < 1 || width > 1200 || height < 1 || height > 1200) return false;
+      boundedImage = true;
+    }
+    if ((marker >= 0xe0 && marker <= 0xef) || marker === 0xfe) {
+      // Canvas JPEGs may carry a JFIF header. Disallow other metadata, including EXIF GPS.
+      if (marker !== 0xe0 || length !== 16 || jpeg.toString('ascii', offset + 4, offset + 9) !== 'JFIF\0') return false;
+    }
+    offset += 2 + length;
+  }
+  return false;
+}
+
+function parsePhotos(raw) {
+  if (raw == null || raw === '') return [];
+  let photos;
+  try { photos = JSON.parse(raw); } catch { throw httpError(400, 'Attach the visit photos again.'); }
+  if (!Array.isArray(photos) || photos.length > 3) throw httpError(400, 'Attach up to three photos.');
+  return photos.map(photo => {
+    if (!photo || typeof photo.jpeg !== 'string' || photo.jpeg.length > 333336
+        || !/^[a-z0-9+/]+={0,2}$/i.test(photo.jpeg)) throw httpError(400, 'Attach a valid photo.');
+    const jpeg = Buffer.from(photo.jpeg, 'base64');
+    if (jpeg.toString('base64') !== photo.jpeg || !validVisitJpeg(jpeg)) {
+      throw httpError(400, 'Attach a compressed JPEG photo of up to 250 KB.');
+    }
+    const alt = input(photo.alt, 'photo description', 250);
+    if (photo.confirmed !== true || typeof photo.identifiable !== 'boolean'
+        || !Array.isArray(photo.people) || photo.people.length > 30
+        || photo.identifiable !== (photo.people.length > 0)) {
+      throw httpError(400, 'Confirm whether the photo shows identifiable people and record everyone’s consent.');
+    }
+    const people = photo.people.map(person => {
+      if (!person || typeof person.minor !== 'boolean'
+          || !['self', 'guardian', 'authorized_representative'].includes(person.role)
+          || (person.minor && person.role !== 'guardian')) {
+        throw httpError(400, 'Children require consent from a parent or guardian.');
+      }
+      const subject = input(person.subject, 'name of the person shown', 200);
+      const giver = person.role === 'self' ? subject : input(person.giver, 'consent giver’s name', 200);
+      const granted = input(person.granted, 'consent date and time', 24);
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(granted) || granted.startsWith('0000')) {
+        throw httpError(400, 'Enter the date and time consent was given.');
+      }
+      const time = new Date(granted + ':00+11:00');
+      const local = new Date(time.getTime() + 11 * 3600000);
+      if (!Number.isFinite(time.getTime()) || time > new Date() || local.toISOString().slice(0, 16) !== granted) {
+        throw httpError(400, 'Enter a valid consent time in the Solomon Islands that has already occurred.');
+      }
+      return { subject, giver, minor: person.minor, role: person.role, time };
+    });
+    return { jpeg, alt, people };
+  });
+}
+
+async function savePhotos(client, revisionId, photos) {
+  for (const photo of photos) {
+    const id = randomUUID();
+    await client.query(`
+      INSERT INTO publication_item (item_id, revision_id, item_type, storage_key,
+          alt_text, identifiable_people_present, consent_review_complete)
+      VALUES ($1, $2, 'photo', $3, $4, $5, true)
+    `, [id, revisionId, 'visit-photo/' + id, photo.alt, photo.people.length > 0]);
+    await client.query('INSERT INTO visit_photo (item_id, jpeg) VALUES ($1, $2)', [id, photo.jpeg]);
+    for (const person of photo.people) {
+      const { rows: [subject] } = await client.query(`
+        INSERT INTO consent_subject (private_name, requires_guardian) VALUES ($1, $2) RETURNING subject_id
+      `, [person.subject, person.minor]);
+      await client.query(`
+        INSERT INTO item_consent (item_id, subject_id, consent_giver_name, consent_giver_role, granted_at)
+        VALUES ($1, $2, $3, $4, $5)
+      `, [id, subject.subject_id, person.giver, person.role, person.time]);
+    }
+  }
+}
+
+async function saveVisit(body, staffId) {
+  const id = body.entry_id;
+  if (!isVisitId(id)) throw httpError(400, 'Open a new visit form and try again.');
+  const observed = input(body.observed_on, 'visit date', 10);
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(observed) && Date.parse(observed);
+  if (!Number.isFinite(parsed) || observed.startsWith('0000') || new Date(parsed).toISOString().slice(0, 10) !== observed) {
+    throw httpError(400, 'Enter a valid visit date.');
+  }
+  const latitude = coordinate(body.latitude, 'latitude', 90);
+  const longitude = coordinate(body.longitude, 'longitude', 180);
+  const note = input(body.note, 'visit note', 2000, false);
+  const photos = parsePhotos(body.photos);
+  const initiativeId = recordId(body.initiative_id);
+  const siteId = body.site_id ? recordId(body.site_id) : null;
+  const pillars = Array.isArray(body.pillars) ? [...new Set(body.pillars)] : [body.pillars].filter(Boolean);
+  if (!pillars.length || pillars.length > 20 || pillars.some(code => !/^[a-z_]{1,50}$/.test(code))) {
+    throw httpError(400, 'Choose at least one pillar.');
+  }
+  return transaction(async client => {
+    const inserted = await client.query(`
+      INSERT INTO field_entry (entry_id, initiative_id, recorder_id, entry_type, recorder_role_at_visit)
+      SELECT $1, i.initiative_id, staff.staff_id, 'visit', staff.role
+      FROM initiative i CROSS JOIN staff_user staff
+      WHERE i.initiative_id = $2 AND staff.staff_id = $3 AND staff.active AND staff.role <> 'viewer'
+      ON CONFLICT (entry_id) DO NOTHING
+    `, [id, initiativeId, staffId]);
+    if (!inserted.rowCount) {
+      const existing = await client.query(`
+        SELECT 1 FROM field_entry WHERE entry_id = $1 AND recorder_id = $2 AND entry_type = 'visit'
+      `, [id, staffId]);
+      if (existing.rowCount) return id;
+      throw httpError(400, 'Choose a valid project or business.');
+    }
+    if (siteId && !(await client.query("SELECT 1 FROM site WHERE site_id = $1 AND country_code = 'SB'", [siteId])).rowCount) {
+      throw httpError(400, 'Choose a valid site.');
+    }
+    const revisionId = randomUUID();
+    await client.query(`
+      INSERT INTO entry_revision (revision_id, entry_id, author_id, site_id, observed_on, latitude, longitude, note)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    `, [revisionId, id, staffId, siteId, observed, latitude, longitude, note]);
+    const selected = await client.query(`
+      INSERT INTO entry_revision_pillar (revision_id, pillar_code)
+      SELECT $1, pillar_code FROM pillar WHERE pillar_code = ANY($2::text[])
+    `, [revisionId, pillars]);
+    if (selected.rowCount !== pillars.length) throw httpError(400, 'Choose valid pillars.');
+    await savePhotos(client, revisionId, photos);
+    await client.query(`
+      INSERT INTO audit_event (actor_id, action, resource_type, resource_key)
+      VALUES ($1, 'visit_created', 'field_entry', $2)
+    `, [staffId, id]);
+    return id;
+  });
+}
+
+async function reviewVisit(id, body, staffId) {
+  const { decision, revision_id: revisionId, review_id: reviewId } = body;
+  if (!Object.hasOwn(visitStatuses, decision) || !isVisitId(revisionId)
+      || typeof reviewId !== 'string' || (reviewId && !/^\d{1,19}$/.test(reviewId))) {
+    throw httpError(400, 'Choose a valid visit status.');
+  }
+  return transaction(async client => {
+    const locked = await client.query("SELECT entry_id FROM field_entry WHERE entry_id = $1 AND entry_type = 'visit' FOR UPDATE", [id]);
+    if (!locked.rowCount) throw httpError(404, 'Visit not found.');
+    const { rows: [current] } = await client.query(`
+      SELECT r.revision_id, f.public_revision_id, review.review_id, COALESCE(review.decision, 'pending') AS status
+      ${visitRevision} WHERE f.entry_id = $1
+    `, [id]);
+    if (current.revision_id !== revisionId || (current.review_id || '') !== reviewId) {
+      throw httpError(409, 'This visit changed since you opened it. Review the current visit before trying again.');
+    }
+    if (current.status === decision && (decision !== 'approved' || current.public_revision_id === revisionId)) return;
+    await client.query('INSERT INTO entry_review (revision_id, reviewer_id, decision) VALUES ($1, $2, $3)', [revisionId, staffId, decision]);
+    if (decision === 'approved' || current.public_revision_id === revisionId) {
+      const publicRevision = decision === 'approved' ? revisionId : null;
+      await client.query('UPDATE field_entry SET public_revision_id = $2 WHERE entry_id = $1', [id, publicRevision]);
+    }
+    await client.query(`
+      INSERT INTO audit_event (actor_id, action, resource_type, resource_key, change_detail)
+      VALUES ($1, 'visit_reviewed', 'field_entry', $2, $3::jsonb)
+    `, [staffId, id, { before: current.status, after: decision, revision_id: revisionId }]);
+  });
+}
+
+async function readPhoto(id, staff) {
+  const { rows: [photo] } = staff
+    ? await getPool().query(`
+      SELECT vp.jpeg FROM visit_photo vp JOIN publication_item p USING (item_id)
+      JOIN entry_revision r USING (revision_id) JOIN field_entry f USING (entry_id)
+      WHERE p.item_id = $1 AND p.withdrawn_at IS NULL AND f.entry_type = 'visit'
+        AND ($2::bigint IS NULL OR f.recorder_id = $2)
+    `, [id, staff.recorderId])
+    : await getPool().query('SELECT jpeg FROM public_visit_photo WHERE item_id = $1', [id]);
+  if (!photo) throw httpError(404, 'Photo not found.');
+  return photo.jpeg;
+}
+
+async function withdrawPhoto(entryId, itemId, staffId) {
+  await transaction(async client => {
+    const result = await client.query(`
+      UPDATE publication_item p SET withdrawn_at = now()
+      FROM visit_photo vp, entry_revision r, field_entry f
+      WHERE p.item_id = $1 AND vp.item_id = p.item_id AND p.revision_id = r.revision_id
+        AND r.entry_id = f.entry_id AND f.entry_id = $2 AND f.entry_type = 'visit' AND p.withdrawn_at IS NULL
+    `, [itemId, entryId]);
+    if (!result.rowCount) return;
+    await client.query(`
+      INSERT INTO audit_event (actor_id, action, resource_type, resource_key, change_detail)
+      VALUES ($1, 'visit_photo_withdrawn', 'publication_item', $2, $3::jsonb)
+    `, [staffId, itemId, { entry_id: entryId }]);
+  });
+}
+
+module.exports = { getVisit, isVisitId, listVisits, readPhoto, reviewVisit, saveVisit, visitOptions, visitStatuses, visitTotals, withdrawPhoto };

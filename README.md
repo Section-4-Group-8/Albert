@@ -6,8 +6,9 @@ Express site for Solomon Rise & Care Association. Run `npm start` and open
 ## Database setup
 
 Run the SQL as the database owner. For a new database, apply `database/schema.sql`
-first. Then apply `database/site-integration.sql` and `database/seed.sql` in that
-order. Both integration and reference seed can be rerun. Use a login with
+first. Then apply `database/site-integration.sql`, `database/admin-visits.sql`, and
+`database/seed.sql` in that order. For an existing RDS setup with site integration
+already applied, run `database/admin-visits.sql`. Use a login with
 membership in `srca_app_role` for the web server.
 
 Configure these environment variables on the server or in an untracked local
@@ -46,15 +47,66 @@ Cognito callbacks use `http://localhost`, with the same port as `SRCA_SITE_ORIGI
 Applicants sign in with a verified email. Each new team is linked to its lead's
 Cognito subject in `student_team_identity`. For existing teams, an operator must
 associate the verified Cognito subject with the correct team ID before the lead
-can see the team's records. Provision staff in `staff_user` using the Cognito
-subject in `identity_provider_subject`. Active `admin` and `editor` roles can use
-`/admin/university-projects`. Reviewer accounts are assigned in PostgreSQL.
+can see the team's records. University project review uses the staff login and
+requires the `admin` role.
 
 Load an open `opportunity` and its `rubric_criterion` rows before taking
 applications. Reviewers enter the approved budget and milestone plan when
 approving an application. Staff accept each progress report and record the amount
 already paid. The site records releases in PostgreSQL and leaves payment
 processing to the organization.
+
+## Staff portal and field visits
+
+Share `<SRCA_SITE_ORIGIN>/admin/login` directly with staff. Use a separate Cognito
+user pool with **Managed login**, the Essentials or Plus feature plan, and a
+verified Amazon SES sender. Set password as the primary sign-in method, require
+MFA with email as the only factor, disable self-registration and federation, and
+use administrator-only account recovery. Register the site origin plus
+`/admin/auth/callback` as the callback URL and `/admin/login` as the sign-out URL.
+Use the authorization code grant with `openid` and `email` scopes. Apply the SRCA
+logo and Pacific Blue (`#124B78`) accent in the Managed login branding editor.
+See the [Cognito email MFA setup](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-mfa.html).
+
+| Variable | Value |
+| --- | --- |
+| `STAFF_COGNITO_DOMAIN` | Staff Managed login HTTPS origin without a trailing slash. |
+| `STAFF_COGNITO_ISSUER` | Token issuer for the staff pool, distinct from the university pool. |
+| `STAFF_COGNITO_CLIENT_ID` | Staff app client ID. |
+| `STAFF_COGNITO_CLIENT_SECRET` | Set if the staff app client has a secret. |
+
+In Cognito, create the invited user with an email and send the temporary
+password invitation. Leave the email unverified so Cognito verifies ownership
+with a code. In PostgreSQL, create the matching `staff_user` row with the
+Cognito `sub` as `identity_provider_subject`, the invited email as
+`email_display`, its trimmed lowercase value as `email_normalized`, and the
+assigned role. For existing staff moving to this pool, update the subject on
+their existing row to preserve their visit history. To revoke access, set
+`active = false` and disable the user in Cognito. The portal checks both the
+verified email and the active role on each request.
+
+| Role | Visit access |
+| --- | --- |
+| `admin` | Create visits, view all visits, change review status, withdraw photos. |
+| `field_staff` or `editor` | Create visits and view their own visits. |
+| `viewer` | View all visits, with read-only access. |
+
+Before sharing the portal, use a test invitation to confirm initial setup with
+the email verification code, then sign out and confirm that a new sign-in
+requires both the password and another email code.
+
+Visits start as pending. Approval makes the selected visit revision eligible
+for public site views. Rejecting it or returning it to pending removes that
+revision from public views. Visit notes and consent records stay private. The
+online form accepts up to three photos, compresses them on the device, and
+requires consent details for each identifiable person. Images are saved in RDS
+and use a public media route only while the visit is published and consent
+remains valid. Admins can withdraw a photo from the visit details screen.
+
+The KPIs tab shows all-time inquiry submissions and visits recorded under the
+`field_staff` or `editor` role. For older entries without a saved role, the
+count uses the recorder’s current role. Admins and viewers can access the KPIs
+and the CRM placeholder.
 
 ## Published content
 
