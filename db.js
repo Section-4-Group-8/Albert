@@ -1,5 +1,6 @@
 const { readFileSync } = require('node:fs');
 const { Pool } = require('pg');
+const { logServerError } = require('./request-errors');
 
 let pool;
 
@@ -34,7 +35,7 @@ function getPool() {
 
   pool = new Pool(config);
   pool.on('error', error => {
-    console.error('Idle database connection failed:', error.code || error.message);
+    logServerError(error, 'Idle database connection failed:');
   });
   return pool;
 }
@@ -44,7 +45,7 @@ async function checkConnection() {
     const { rows } = await getPool().query('SELECT current_database() AS database');
     console.log('Connected to PostgreSQL database:', rows[0].database);
   } catch (error) {
-    console.error('Database connection failed:', error.code || error.message);
+    logServerError(error, 'Database connection failed:');
     process.exitCode = 1;
   } finally {
     if (pool) await pool.end();

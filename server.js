@@ -10,6 +10,7 @@ const { renderInquiry, saveInquiry } = require('./inquiries');
 const { applySections, documents, escapeHtml, fieldResults, httpError, publishedSections, recordId, sectionMarkup } = require('./site-data');
 const { registerUniversityRoutes } = require('./university-pages');
 const { registerAdminRoutes, staffPage } = require('./admin-pages');
+const { logServerError, responseError } = require('./request-errors');
 
 const envFile = path.join(__dirname, '.env');
 if (existsSync(envFile)) loadEnvFile(envFile);
@@ -134,7 +135,7 @@ async function editorialPage(slug, html, { results = false, pillar = null, conta
         pillarNames.has(code) ? escapeHtml(pillarNames.get(code)) : original
       ));
   } catch (error) {
-    console.error('Published content temporarily unavailable:', error.code || error.message);
+    logServerError(error, 'Published content temporarily unavailable:');
     return html;
   }
 }
@@ -217,14 +218,14 @@ for (const [page, pillar] of Object.entries({
 registerAdminRoutes(app, layout);
 registerUniversityRoutes(app, { readView, renderPage });
 
+app.use((_req, _res, next) => next(httpError(404, 'Page not found.')));
+
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
-  const status = error.status >= 400 && error.status < 500 ? error.status
-    : error.code === 'P0001' && req.path.startsWith('/admin/university-projects/') ? 409 : 503;
-  const message = status < 500 || error.status === 503 ? error.message : 'This service is temporarily unavailable. Please try again shortly.';
-  if (status >= 500) console.error('Site request failed:', error.code || error.message);
+  const { status, message } = responseError(error);
+  if (status >= 500) logServerError(error, 'Site request failed:');
   res.set('Cache-Control', 'no-store').status(status);
-  if (req.path.startsWith('/api/')) return res.json({ error: message });
+  if (/^\/api(?:\/|$)/i.test(req.path)) return res.json({ error: message });
   if (/^\/admin(?:\/|$)/i.test(req.path)) return res.send(staffPage(layout, req, 'Request could not be completed',
     `<p>${escapeHtml(message)}</p><p><a href="/admin">Return to the staff portal</a></p>`));
   return res.send(renderPage('error', 'SRCA', 'SRCA request status', '',

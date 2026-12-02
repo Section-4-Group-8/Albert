@@ -1,25 +1,30 @@
 const { getPool } = require('./db');
+const { httpError, logServerError } = require('./request-errors');
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[character]));
 
-function httpError(status, message) {
-  return Object.assign(new Error(message), { status });
-}
-
 async function transaction(work) {
   const client = await getPool().connect();
+  let discardError;
   try {
     await client.query('BEGIN');
     const result = await work(client);
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackError) {
+      // A broken connection must not re-enter the pool; preserve the original
+      // failure so a cleanup error cannot replace useful validation/conflict status.
+      discardError = rollbackError;
+      logServerError(rollbackError, 'Database rollback failed:');
+    }
     throw error;
   } finally {
-    client.release();
+    client.release(discardError);
   }
 }
 

@@ -35,7 +35,7 @@ async function renderInquiry(template) {
 
 function checkboxes(value, name) {
   const choices = Array.isArray(value) ? value : [value];
-  if (!choices.length || choices.length > 25 || choices.some(choice => typeof choice !== 'string' || choice.length > 80)) {
+  if (!choices.length || choices.length > 25 || choices.some(choice => typeof choice !== 'string' || !choice.trim() || choice.length > 80)) {
     throw httpError(400, `Choose at least one ${name}.`);
   }
   return [...new Set(choices)];
