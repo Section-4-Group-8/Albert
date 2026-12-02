@@ -2,7 +2,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { createHmac } = require('node:crypto');
 const { once } = require('node:events');
-const { readFileSync } = require('node:fs');
+const { readFileSync, mkdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 
@@ -75,11 +75,25 @@ require.cache[require.resolve('../university-data')] = { exports: {
   async submitApplication() { throw new Error('Applicant writes are outside this staff test.'); },
 } };
 const { can, requirePermission, visitRecorder } = require('../staff-permissions');
+require.cache[require.resolve('../cms-data')] = { exports: {
+  async listPages() { return []; },
+  async readSection() { return {
+    page: { slug: 'home', title: 'Home', url: '/' }, section: { key: 'mission', title: 'mission', type: 'text' },
+    selected: { version_id: '9', version_number: 1, content: '<script>private draft</script>', status: 'draft' },
+    history: [], assets: [], latestId: '9', publishedId: '8',
+  }; },
+  async mediaLibrary() { return []; },
+  async saveDraft() { calls.push(['cms-save']); },
+  async publish() { calls.push(['cms-publish']); },
+  async unpublish() { calls.push(['cms-unpublish']); },
+} };
+const { registerCmsRoutes } = require('../cms-pages');
 const { registerAdminRoutes } = require('../admin-pages');
 const { registerUniversityRoutes } = require('../university-pages');
 const app = express();
 app.use(express.urlencoded({ extended: false }));
 registerAdminRoutes(app, '<html><body>{{header}}{{main}}{{footer}}</body></html>');
+registerCmsRoutes(app, readFileSync(path.join(__dirname, '../views/layout.html'), 'utf8'));
 registerUniversityRoutes(app, {
   readView: name => readFileSync(path.join(__dirname, '../views', name + '.html'), 'utf8'),
   renderPage: (_name, _title, _description, _assets, body) => body,
@@ -230,4 +244,58 @@ test('deactivation, role changes, subject/email mismatch and expiration take eff
     assert.equal((await request('/admin', who)).status, 302);
     assert.equal((await request('/admin/visits', who, 'POST', { csrf: 'test-csrf' })).status, 401);
   }
+});
+
+for (const role of ['admin', 'editor', 'viewer', 'field_staff', 'unknown']) {
+  test(`${role}: CMS read, preview, and all direct write routes enforce permissions`, async () => {
+    const who = actor(role);
+    const read = ['admin', 'editor', 'viewer'].includes(role);
+    const write = ['admin', 'editor'].includes(role);
+    assert.equal((await request('/admin/content', who)).status, read ? 200 : 403);
+    const response = await request('/admin/content/home/mission', who);
+    assert.equal(response.status, read ? 200 : 403);
+    const html = await response.text();
+    assert.doesNotMatch(html, /<script>private draft/);
+    if (read) {
+      assert.match(html, /&lt;script&gt;private draft/);
+      assert.equal(html.includes('Save draft'), write);
+      assert.equal(html.includes('Publish this draft'), write);
+      if (role === 'editor' && process.env.SRCA_CMS_PREVIEW_DIR) {
+        mkdirSync(process.env.SRCA_CMS_PREVIEW_DIR, { recursive: true });
+        writeFileSync(path.join(process.env.SRCA_CMS_PREVIEW_DIR, 'cms-editor.html'), html);
+      }
+    }
+    for (const [url, action] of [
+      ['/admin/content/home/mission/drafts', 'cms-save'],
+      ['/admin/content/home/mission/versions/9/restore', 'cms-save'],
+      ['/admin/content/home/mission/versions/9/publish', 'cms-publish'],
+      ['/admin/content/home/mission/unpublish', 'cms-unpublish'],
+    ]) {
+      calls.length = 0;
+      assert.equal((await request(url, who, 'POST', { csrf: 'test-csrf', role: 'admin', latest: '9', published: '8' })).status, write ? 303 : 403);
+      assert.equal(calls.some(c => c[0] === action), write);
+      calls.length = 0;
+      assert.equal((await request(url, who, 'POST', { csrf: 'forged' })).status, 403);
+      assert.equal(calls.length, 0);
+    }
+  });
+}
+test('CMS drafts are never available to anonymous visitors', async () => {
+  assert.equal((await request('/admin/content/home/mission')).status, 302);
+  assert.equal((await request('/admin/content/home/mission/drafts', null, 'POST')).status, 401);
+});
+test('CMS validation preserves submitted text and the original stale-edit token', async () => {
+  const cms = require('../cms-data');
+  const original = cms.saveDraft;
+  cms.saveDraft = async () => { throw require('../site-data').httpError(400, 'Review the selected media.'); };
+  try {
+    const response = await request('/admin/content/home/mission/drafts', actor('editor'), 'POST', {
+      csrf: 'test-csrf', latest: '7', content: '<b>Retained edit</b>',
+    });
+    assert.equal(response.status, 400);
+    const html = await response.text();
+    assert.match(html, /&lt;b&gt;Retained edit&lt;\/b&gt;/);
+    assert.match(html, /name="latest" value="7"/);
+    assert.match(html, /Review the selected media/);
+  } finally { cms.saveDraft = original; }
 });

@@ -13,6 +13,7 @@ const permissions = Object.freeze({
   // These actions approve budgets / record funding, so retain admin-only access.
   'university.manage': ['admin'],
   'crm.export': ['admin'],
+  'content.read': ['admin', 'editor', 'viewer'],
   'content.edit': ['admin', 'editor'],
   'content.publish': ['admin', 'editor'],
   'staff.manage': ['admin'],

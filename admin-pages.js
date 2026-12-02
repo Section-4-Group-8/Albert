@@ -27,6 +27,7 @@ function staffPage(layout, req, title, body, tab) {
   const tabs = staff ? [
     [portal, 'Home'], [visitList, 'Visits'],
     ...(can(staff, 'office.read') ? [[kpis, 'KPIs'], [crm, 'CRM']] : []),
+    ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
   ] : [];
   const navigation = tabs.length ? `<nav class="staff-tabs" aria-label="Staff navigation">
     <ul class="container nav-list">${tabs.map(([url, label]) => `<li><a href="${url}"${url === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul>

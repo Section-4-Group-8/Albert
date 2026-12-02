@@ -118,6 +118,12 @@ the KPIs and the CRM placeholder.
 
 ## Published content
 
+The staff CMS is available at `/admin/content`. Admins/editors can save drafts,
+preview, publish, unpublish, and restore prior versions; viewers have read-only
+access. See [CMS workflow and local tests](docs/website-cms.md) for media consent,
+concurrent-edit safeguards, scope, and deployment checks. It reuses the existing
+schema; optional restricted-login grants are in `database/cms-grants.sql`.
+
 The map reads `public_impact_locations` and draws its locally bundled coastline.
 It publishes only field revisions selected for public display. A business profile
 is visible once it has a published field revision or a published `profile`

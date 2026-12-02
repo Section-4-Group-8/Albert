@@ -1,5 +1,5 @@
 const { getPool } = require('./db');
-const { displayDate, escapeHtml, mediaUrl, paragraphs, photos, publishedSections } = require('./site-data');
+const { displayDate, escapeHtml, mediaUrl, paragraphs, photos, publishedSections, sectionMarkup } = require('./site-data');
 
 async function businesses(id = null) {
   const { rows } = await getPool().query(`
@@ -13,7 +13,10 @@ async function businesses(id = null) {
 
 async function cards() {
   const { rows } = await getPool().query(`
-    SELECT b.initiative_id, b.name, b.description, a.storage_key
+    SELECT b.initiative_id, b.name,
+      COALESCE((SELECT content FROM public_section_version p
+        WHERE p.slug = 'business-' || b.initiative_id AND p.section_key = 'profile'), b.description) AS description,
+      a.storage_key
     FROM public_business_profile b
     LEFT JOIN LATERAL (
       SELECT asset.storage_key
@@ -39,17 +42,20 @@ async function cards() {
 async function renderProfile(template, profile) {
   const sections = await publishedSections('business-' + profile.initiative_id);
   const team = sections.get('people');
+  const description = sections.get('profile')?.content ?? profile.description;
+  const progress = sections.get('progress')?.content ?? profile.sustainability_progress;
   const gallery = photos(sections.get('gallery')?.assets ?? []);
   const values = {
     name: escapeHtml(profile.name),
-    description: paragraphs(profile.description),
+    description: sections.has('profile') ? sectionMarkup(sections.get('profile')) : paragraphs(description),
     startDate: escapeHtml(profile.started_on),
     startLabel: displayDate(profile.started_on),
-    team: team ? paragraphs(team.content) : '',
+    team: team ? sectionMarkup(team) : '',
     people: profile.employees == null ? '' : `<div><dt>People employed</dt>
       <dd>${escapeHtml(profile.employees)} as reported in ${displayDate(profile.reporting_month, true)}</dd></div>`,
     gallery: gallery ? `<div class="profile-photo" aria-label="Business photos">${gallery}</div>` : '',
-    progress: profile.sustainability_progress ? paragraphs(profile.sustainability_progress) : '<p>Progress has yet to be published.</p>',
+    progress: sections.has('progress') ? sectionMarkup(sections.get('progress'))
+      : progress ? paragraphs(progress) : '<p>Progress has yet to be published.</p>',
   };
   return template.replace(/{{(\w+)}}/g, (_, key) => values[key] ?? '');
 }
