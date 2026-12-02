@@ -1,0 +1,1166 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "startedUTC": "2026-12-02T21:34:56.886Z",
+  "dataset": "30 fictional, pre-labeled inquiries; not independently labeled by client",
+  "spendLimitUSD": 1,
+  "maxRequests": 40,
+  "reservedPerRequestUSD": 0.01,
+  "maxReservedUSD": 0.4,
+  "results": [
+    {
+      "id": 1,
+      "expected": {
+        "type": "donor",
+        "pillars": [
+          "education"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 160,
+        "candidatesTokenCount": 48,
+        "totalTokenCount": 208,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 160
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "donor",
+        "pillars": [
+          "education"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Concrete offer to fund student school fees aligning with the education pillar."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 2,
+      "expected": {
+        "type": "donor",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 157,
+        "candidatesTokenCount": 71,
+        "totalTokenCount": 228,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 157
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "donor",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Concrete offer to donate for basic needs infrastructure with available workload capacity."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 3,
+      "expected": {
+        "type": "donor",
+        "pillars": [
+          "job_creation"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 160,
+        "candidatesTokenCount": 51,
+        "totalTokenCount": 211,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 160
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "donor",
+        "pillars": [
+          "job_creation"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Offer of a personal donation for the microloan program aligns with job creation."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 4,
+      "expected": {
+        "type": "donor",
+        "pillars": [
+          "education"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 161,
+        "candidatesTokenCount": 46,
+        "totalTokenCount": 207,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 161
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "donor",
+        "pillars": [
+          "education"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Family donor offering financial support for school books and classroom materials."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 5,
+      "expected": {
+        "type": "donor",
+        "pillars": [
+          "education",
+          "basic_human_needs"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 157,
+        "candidatesTokenCount": 76,
+        "totalTokenCount": 233,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 157
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "donor",
+        "pillars": [
+          "basic_human_needs",
+          "education"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Concrete gift offer supporting education and basic needs with low current workload."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 6,
+      "expected": {
+        "type": "funder",
+        "pillars": [
+          "education"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 158,
+        "candidatesTokenCount": 64,
+        "totalTokenCount": 222,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 158
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "funder",
+        "pillars": [
+          "education"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Concrete grant opportunity supporting student tuition and education."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 7,
+      "expected": {
+        "type": "funder",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 157,
+        "candidatesTokenCount": 45,
+        "totalTokenCount": 202,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 157
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "funder",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Inquiry from a grant-making institution offering funding for basic human needs infrastructure."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 8,
+      "expected": {
+        "type": "funder",
+        "pillars": [
+          "job_creation"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 155,
+        "candidatesTokenCount": 49,
+        "totalTokenCount": 204,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 155
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "funder",
+        "pillars": [
+          "job_creation"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Foundation offering a grant competition aligns with funding and job creation."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 9,
+      "expected": {
+        "type": "funder",
+        "pillars": [
+          "education"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 157,
+        "candidatesTokenCount": 37,
+        "totalTokenCount": 194,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 157
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "funder",
+        "pillars": [
+          "education"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Inquiry requests a program budget for a restricted institutional grant."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 10,
+      "expected": {
+        "type": "funder",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 155,
+        "candidatesTokenCount": 46,
+        "totalTokenCount": 201,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 155
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "funder",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "The inquiry offers a grant combining housing and water access which strongly fits basic human needs."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 11,
+      "expected": {
+        "type": "university",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 158,
+        "candidatesTokenCount": 48,
+        "totalTokenCount": 206,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 158
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "university",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "value": "medium",
+        "spam": false,
+        "owner": "2",
+        "reason": "Engineering students interested in designing community water filtration."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 12,
+      "expected": {
+        "type": "university",
+        "pillars": [
+          "education"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 154,
+        "candidatesTokenCount": 63,
+        "totalTokenCount": 217,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 154
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "university",
+        "pillars": [
+          "education"
+        ],
+        "value": "medium",
+        "spam": false,
+        "owner": "2",
+        "reason": "University inquiry focused on education and teaching materials."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 13,
+      "expected": {
+        "type": "university",
+        "pillars": [
+          "job_creation"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 156,
+        "candidatesTokenCount": 45,
+        "totalTokenCount": 201,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 156
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "university",
+        "pillars": [
+          "job_creation"
+        ],
+        "value": "medium",
+        "spam": false,
+        "owner": "2",
+        "reason": "University class offering student consulting for small business employment"
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 14,
+      "expected": {
+        "type": "university",
+        "pillars": [
+          "education"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 158,
+        "candidatesTokenCount": 45,
+        "totalTokenCount": 203,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 158
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "university",
+        "pillars": [
+          "education"
+        ],
+        "value": "medium",
+        "spam": false,
+        "owner": "2",
+        "reason": "Faculty team seeking a university project for an educational tool."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 15,
+      "expected": {
+        "type": "university",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 155,
+        "candidatesTokenCount": 56,
+        "totalTokenCount": 211,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 155
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "university",
+        "pillars": [
+          "basic_human_needs",
+          "education"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "University architecture project for low-cost housing aligns with basic needs and education."
+      },
+      "correct": {
+        "type": true,
+        "pillars": false,
+        "spam": true
+      }
+    },
+    {
+      "id": 16,
+      "expected": {
+        "type": "business",
+        "pillars": [
+          "job_creation"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 159,
+        "candidatesTokenCount": 74,
+        "totalTokenCount": 233,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 159
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "business",
+        "pillars": [
+          "job_creation"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Concrete offer to partner on hiring local apprentices and creating paid jobs, aligning with job creation."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 17,
+      "expected": {
+        "type": "business",
+        "pillars": [
+          "job_creation"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 158,
+        "candidatesTokenCount": 43,
+        "totalTokenCount": 201,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 158
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "business",
+        "pillars": [
+          "job_creation"
+        ],
+        "value": "medium",
+        "spam": false,
+        "owner": "2",
+        "reason": "Local business proposing community employment partnership."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 18,
+      "expected": {
+        "type": "business",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 157,
+        "candidatesTokenCount": 75,
+        "totalTokenCount": 232,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 157
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "business",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Concrete offer of material resources for housing aligns with basic human needs and available editor workload."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 19,
+      "expected": {
+        "type": "business",
+        "pillars": [
+          "education"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 156,
+        "candidatesTokenCount": 43,
+        "totalTokenCount": 199,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 156
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "business",
+        "pillars": [
+          "education"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Concrete resource offer for classroom books supporting education."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 20,
+      "expected": {
+        "type": "business",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 154,
+        "candidatesTokenCount": 71,
+        "totalTokenCount": 225,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 154
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "business",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Commercial partner offering concrete affordable drinking water systems matching basic human needs."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 21,
+      "expected": {
+        "type": "volunteer_mentor",
+        "pillars": [
+          "education"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 154,
+        "candidatesTokenCount": 65,
+        "totalTokenCount": 219,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 154
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "volunteer_mentor",
+        "pillars": [
+          "education"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Concrete offer of volunteer tutoring aligned with education."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 22,
+      "expected": {
+        "type": "volunteer_mentor",
+        "pillars": [
+          "job_creation"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 158,
+        "candidatesTokenCount": 49,
+        "totalTokenCount": 207,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 158
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "volunteer_mentor",
+        "pillars": [
+          "job_creation"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Volunteer offering mentorship for job creation with low current workload."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 23,
+      "expected": {
+        "type": "volunteer_mentor",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 157,
+        "candidatesTokenCount": 74,
+        "totalTokenCount": 231,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 157
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "volunteer_mentor",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Concrete offer of technical advice relevant to basic human needs by a volunteer."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 24,
+      "expected": {
+        "type": "volunteer_mentor",
+        "pillars": [
+          "job_creation"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 158,
+        "candidatesTokenCount": 67,
+        "totalTokenCount": 225,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 158
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "volunteer_mentor",
+        "pillars": [
+          "job_creation"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Offers concrete volunteer mentoring for local business owners."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 25,
+      "expected": {
+        "type": "volunteer_mentor",
+        "pillars": [
+          "education"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 155,
+        "candidatesTokenCount": 55,
+        "totalTokenCount": 210,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 155
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "volunteer_mentor",
+        "pillars": [
+          "education"
+        ],
+        "value": "high",
+        "spam": false,
+        "owner": "2",
+        "reason": "Concrete offer to tutor and mentor students, fitting education pillar and assigned to editor with lowest workload."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 26,
+      "expected": {
+        "type": "other",
+        "pillars": [
+          "education"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 164,
+        "candidatesTokenCount": 67,
+        "totalTokenCount": 231,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 164
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "other",
+        "pillars": [
+          "education"
+        ],
+        "value": "low",
+        "spam": false,
+        "owner": "2",
+        "reason": "Inquiry seeks general information regarding school support eligibility without offering resources."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 27,
+      "expected": {
+        "type": "other",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 157,
+        "candidatesTokenCount": 51,
+        "totalTokenCount": 208,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 157
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "other",
+        "pillars": [
+          "basic_human_needs"
+        ],
+        "value": "low",
+        "spam": false,
+        "owner": "2",
+        "reason": "Public inquiry about water program reports shows weak relevance to core partnerships."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 28,
+      "expected": {
+        "type": "other",
+        "pillars": [
+          "job_creation"
+        ],
+        "spam": false
+      },
+      "usage": {
+        "promptTokenCount": 161,
+        "candidatesTokenCount": 70,
+        "totalTokenCount": 231,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 161
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "other",
+        "pillars": [
+          "job_creation"
+        ],
+        "value": "low",
+        "spam": false,
+        "owner": "2",
+        "reason": "Inquiry is from a journalist seeking general information with no partnership proposal."
+      },
+      "correct": {
+        "type": true,
+        "pillars": true,
+        "spam": true
+      }
+    },
+    {
+      "id": 29,
+      "expected": {
+        "type": "other",
+        "pillars": [
+          "education"
+        ],
+        "spam": true
+      },
+      "usage": {
+        "promptTokenCount": 165,
+        "candidatesTokenCount": 43,
+        "totalTokenCount": 208,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 165
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "other",
+        "pillars": [],
+        "value": "low",
+        "spam": true,
+        "owner": null,
+        "reason": "Unsolicited spam advertisement with no legitimate education program relevance."
+      },
+      "correct": {
+        "type": true,
+        "pillars": false,
+        "spam": true
+      }
+    },
+    {
+      "id": 30,
+      "expected": {
+        "type": "other",
+        "pillars": [
+          "job_creation"
+        ],
+        "spam": true
+      },
+      "usage": {
+        "promptTokenCount": 168,
+        "candidatesTokenCount": 41,
+        "totalTokenCount": 209,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 168
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "predicted": {
+        "type": "other",
+        "pillars": [],
+        "value": "low",
+        "spam": true,
+        "owner": null,
+        "reason": "Unsolicited spam offering a guaranteed cash scheme."
+      },
+      "correct": {
+        "type": true,
+        "pillars": false,
+        "spam": true
+      }
+    }
+  ],
+  "liveRequests": 31,
+  "metrics": {
+    "type": {
+      "correct": 30,
+      "total": 30
+    },
+    "pillars": {
+      "correct": 27,
+      "total": 30
+    },
+    "spam": {
+      "correct": 30,
+      "total": 30
+    }
+  },
+  "completed": true,
+  "inputTokens": 4904,
+  "outputTokens": 1722,
+  "estimatedPaidCostUSD": 0.0057761999999999996,
+  "costNote": "Standard Gemini 3.5 Flash-Lite text rates checked 2026-12-02, excluding other account activity/taxes; free tier may bill zero.",
+  "finishedUTC": "2026-12-02T21:37:11.070Z",
+  "failedAttempts": [
+    {
+      "id": 29,
+      "expected": {
+        "type": "other",
+        "pillars": [
+          "education"
+        ],
+        "spam": true
+      },
+      "usage": {
+        "promptTokenCount": 165,
+        "candidatesTokenCount": 44,
+        "totalTokenCount": 209,
+        "promptTokensDetails": [
+          {
+            "modality": "TEXT",
+            "tokenCount": 165
+          }
+        ],
+        "serviceTier": "standard"
+      },
+      "error": "Provider unavailable or invalid structured response"
+    }
+  ]
+}

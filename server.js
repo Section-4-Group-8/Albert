@@ -12,6 +12,7 @@ const { registerUniversityRoutes } = require('./university-pages');
 const { registerAdminRoutes, staffPage } = require('./admin-pages');
 const { logServerError, responseError } = require('./request-errors');
 const { registerCmsRoutes } = require('./cms-pages');
+const { registerAiTriage } = require('./ai-triage-pages');
 const { registerFieldApp } = require('./field-app');
 const { parseContact } = require('./contact-content');
 
@@ -217,6 +218,7 @@ for (const [page, pillar] of Object.entries({
 registerAdminRoutes(app, layout);
 registerFieldApp(app, { readView, layout });
 registerCmsRoutes(app, layout);
+registerAiTriage(app, layout);
 registerUniversityRoutes(app, { readView, renderPage });
 
 app.use((_req, _res, next) => next(httpError(404, 'Page not found.')));
