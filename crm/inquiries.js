@@ -117,6 +117,7 @@ function filters(query) {
 const from = `FROM public.inquiry i JOIN public.contact c USING(contact_id)
   JOIN public.crm_record r USING(crm_record_id)
   LEFT JOIN public.staff_user owner ON owner.staff_id=r.owner_id
+  LEFT JOIN public.opportunity project ON project.opportunity_id=i.opportunity_id
   CROSS JOIN LATERAL (
     SELECT max(d.day)::text AS due_on,
       r.status <> 'closed' AND (now() AT TIME ZONE 'Pacific/Guadalcanal')::date > max(d.day)
@@ -136,7 +137,8 @@ const commonFields = `i.inquiry_id, i.inquiry_type, i.message, i.submitted_at, r
   ARRAY(SELECT pillar_code FROM public.inquiry_pillar p WHERE p.inquiry_id=i.inquiry_id ORDER BY pillar_code) AS pillars`;
 const staffFields = `r.crm_record_id, r.organization_name, r.owner_id, owner.email_display AS owner_email,
   c.contact_id, c.name, c.email_display AS email, c.phone, i.country_code, i.subdivision_code, i.giving_range_code AS giving_range,
-  i.university_name, i.program_name, i.newsletter_opt_in, due.due_on, due.needs_response, due.replied,
+  i.university_name, i.program_name, project.title AS opportunity_title,
+  i.source_path='/university-projects/apply' AS university_project, i.newsletter_opt_in, due.due_on, due.needs_response, due.replied,
   ARRAY(SELECT support_code FROM public.inquiry_support s WHERE s.inquiry_id=i.inquiry_id ORDER BY support_code) AS supports`;
 
 async function list(pool, query, limit, offset) {
@@ -159,7 +161,7 @@ async function detail(pool, inquiryId) {
   );
   if (!rows.length) rules.fail(404, 'Inquiry not found.');
   const inquiry = rows[0];
-  const [notes, contacts] = await Promise.all([
+  const [notes, contacts, receipt] = await Promise.all([
     pool.query(
       `SELECT n.note_id,n.body,n.created_at,u.email_display AS author FROM public.crm_note n
        JOIN public.staff_user u ON u.staff_id=n.author_id WHERE crm_record_id=$1
@@ -171,8 +173,12 @@ async function detail(pool, inquiryId) {
        FROM public.crm_contact cc JOIN public.contact c USING(contact_id)
        WHERE cc.crm_record_id=$1 ORDER BY c.name,c.contact_id`, [inquiry.crm_record_id]
     ),
+    inquiry.university_project ? pool.query(
+      `SELECT recipient, receipt_text, sent_at, attempt_count FROM public.crm_email_outbox
+       WHERE inquiry_id=$1 AND kind='acknowledgment' AND receipt_text IS NOT NULL ORDER BY email_id LIMIT 1`, [inquiryId]
+    ) : { rows: [] },
   ]);
-  return { ...inquiry, notes: notes.rows, contacts: contacts.rows };
+  return { ...inquiry, notes: notes.rows, contacts: contacts.rows, receipt: receipt.rows[0] ?? null };
 }
 
 async function lockInquiry(client, inquiryId) {
@@ -232,7 +238,7 @@ async function archive(pool, inquiryId) {
     await lockInquiry(client, inquiryId);
     await client.query('UPDATE public.inquiry SET crm_archived_at=now() WHERE inquiry_id=$1', [inquiryId]);
     await client.query(
-      'UPDATE public.crm_email_outbox SET cancelled_at=now() WHERE inquiry_id=$1 AND sent_at IS NULL AND cancelled_at IS NULL',
+      'UPDATE public.crm_email_outbox SET cancelled_at=now() WHERE inquiry_id=$1 AND receipt_text IS NULL AND sent_at IS NULL AND cancelled_at IS NULL',
       [inquiryId]
     );
   });
@@ -288,7 +294,7 @@ function csv(rows) {
   const columns = {
     inquiry_id: 'Inquiry ID', submitted_at: 'Received', inquiry_type: 'Type', name: 'Contact',
     email: 'Email', phone: 'Phone', organization_name: 'Organization', status: 'Status',
-    country_code: 'Country', subdivision_code: 'State or province', owner_email: 'Owner',
+    opportunity_title: 'University project', country_code: 'Country', subdivision_code: 'State or province', owner_email: 'Owner',
     pillars: 'Pillars', due_on: 'Response due', needs_response: 'Overdue',
   };
   function cell(value) {

@@ -1,6 +1,8 @@
 const { getPool } = require('./db');
 const { checkCsrf, registerAuth, sessions, signedIn, staffAccess } = require('./project-auth');
 const { can, requirePermission } = require('./staff-permissions');
+const { responseError } = require('./request-errors');
+const { renderUniversityInquiry, submitPublicInquiry, universityInquiryPath } = require('./inquiries');
 const { displayDate, escapeHtml: h, httpError, paragraphs, recordId } = require('./site-data');
 const {
   acceptReport, applications, criteriaFor, milestonesFor, opportunities, recordRelease, recordReview, reviewScores,
@@ -11,6 +13,7 @@ const board = '/university-projects';
 const admin = '/admin/university-projects';
 const team = board + '/team';
 const styles = '<link rel="stylesheet" href="/university-projects.css">';
+const inquiryStyles = styles + '<link rel="stylesheet" href="/get-involved.css">';
 const scripts = styles + '<script src="/university-projects.js" defer></script>';
 const statusLabel = { submitted: 'Submitted', approved: 'Approved', rejected: 'Declined', withdrawn: 'Withdrawn' };
 const money = (amount, currency) => h(currency.trim()) + ' ' + h(new Intl.NumberFormat('en', {
@@ -32,7 +35,7 @@ function opportunityCards(records) {
   return `<div class="project-grid">${records.map(item => `<article class="pillar">
     <h3>${h(item.title)}</h3>${paragraphs(item.problem)}
     ${item.closes_on ? `<p>Apply by ${displayDate(item.closes_on)}</p>` : ''}
-    <a class="text-link" href="${team}?opportunity=${item.opportunity_id}#apply">Apply for this project</a>
+    <a class="button project-apply" href="${universityInquiryPath}?opportunity=${h(item.opportunity_id)}" aria-label="Apply for ${h(item.title)}">Apply</a>
   </article>`).join('')}</div>`;
 }
 
@@ -133,7 +136,38 @@ function registerUniversityRoutes(app, { readView, renderPage }) {
 
   app.get(board, async (_req, res) => {
     const cards = opportunityCards(await opportunities());
-    send(res, 'University project board', readView('university-projects').replace('{{opportunities}}', () => cards));
+    const body = readView('university-projects').replace('{{opportunities}}', () => cards)
+      .replace('{{receiptNotice}}', process.env.CRM_MAIL_FROM ? 'SRCA sends you a copy of your inquiry. ' : '');
+    send(res, 'University project board', body);
+  });
+
+  async function sendInquiry(res, values = {}, error = '', status = 200) {
+    const open = await opportunities();
+    const notice = error || (values.opportunity && !open.some(item => item.opportunity_id === values.opportunity)
+      ? 'That project is no longer accepting inquiries. Choose another project or send a general inquiry.' : '');
+    const body = await renderUniversityInquiry(readView('university-inquiry'), open, values, notice);
+    return send(res.status(status).set('Cache-Control', 'no-store'), 'University project inquiry', body, inquiryStyles);
+  }
+
+  app.get(universityInquiryPath, (req, res) => sendInquiry(res, {
+    opportunity: typeof req.query.opportunity === 'string' ? req.query.opportunity : '',
+  }));
+  app.post(universityInquiryPath, async (req, res) => {
+    try {
+      await submitPublicInquiry(req, { universityProject: true });
+      return res.redirect(303, universityInquiryPath + '/received');
+    } catch (error) {
+      const { status, message } = responseError(error);
+      if (![400, 404, 409].includes(status)) throw error;
+      return sendInquiry(res, req.body ?? {}, message, status);
+    }
+  });
+  app.get(universityInquiryPath + '/received', (_req, res) => {
+    send(res.set('Cache-Control', 'no-store'), 'University inquiry received', `<main id="main-content" class="project-board" tabindex="-1">
+      <section class="container section-spacing"><h1>Inquiry received</h1>
+        <p>A member of the SRCA team will review your inquiry and follow up using the email address you provided.</p>
+        ${process.env.CRM_MAIL_FROM ? '<p>A copy of your submission will be sent to that address.</p>' : ''}
+        <p><a href="${board}">Back to university projects</a></p></section></main>`);
   });
 
   app.get(team, sessions, signedIn, async (req, res) => {
@@ -156,6 +190,8 @@ function registerUniversityRoutes(app, { readView, renderPage }) {
   app.get(admin, staffAccess, requirePermission('university.read'), async (req, res) => {
     const records = applicationList(await applications(), admin);
     send(res, 'University project review', readView('university-project-review')
+      .replace('{{universityInquiryQueue}}', () => can(req.staff, 'crm.manage')
+        ? '<p><a href="/admin/crm?type=university#inquiries">Review university inquiries in CRM</a></p>' : '')
       .replace('{{applicationRecords}}', () => records)
       .replace('{{signOut}}', () => form('/admin/logout', req.session.csrf, '', 'Sign out')));
   });

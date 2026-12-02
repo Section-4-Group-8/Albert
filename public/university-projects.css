@@ -3,7 +3,9 @@
 .project-grid { display: grid; gap: 24px; }
 .project-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 24px; }
 .project-grid .pillar { display: flex; flex-direction: column; }
-.project-grid .text-link { margin-top: auto; padding-top: 8px; }
+.project-grid .project-apply { align-self: start; margin-top: auto; }
+.project-grid .pillar > p:last-of-type { margin-bottom: 1rem; }
+.project-inquiry-error { padding: .75rem 1rem; border-left: 4px solid #962c27; background: #fff3ed; color: #76241e; }
 .project-band { background: var(--sand); }
 .project-steps { padding-inline-start: 24px; }
 .project-steps li + li { margin-top: 12px; }
