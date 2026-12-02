@@ -345,7 +345,7 @@ test('Field owns its sign-in pages and uses a separate session from the staff po
     assert.equal(response.status, role === 'viewer' ? 403 : 200);
     if (role !== 'viewer') {
       const signedIn = await response.text();
-      assert.match(signedIn, /You’re signed in/);
+      assert.match(signedIn, /Field dashboard/);
       assert.doesNotMatch(signedIn, /href="\/admin/);
     }
     assert.equal((await request('/field/', account)).headers.get('location'), '/field/login');

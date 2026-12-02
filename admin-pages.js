@@ -114,10 +114,49 @@ function visitForm(req, options, error) {
   </form><script src="/admin-visit.js" defer></script>`;
 }
 
+function metricFacts(visit) {
+  return [
+    ['People served', visit.people_served], ['Employees', visit.employees], ['Hours', visit.hours],
+    ['Monthly revenue (SBD)', visit.monthly_revenue], ['Reporting month', visit.reporting_month?.slice(0,7)],
+  ].filter(([, value]) => value != null);
+}
+
+function signedEvidence(record) {
+  if (!record.field_signature) return '';
+  const signature = record.field_signature;
+  const evidence = signature.method === 'drawn'
+    ? `<canvas width="240" height="85" data-field-signature="${h(JSON.stringify(signature.strokes))}" aria-label="Handwritten signature"></canvas>`
+    : `<p>Signed: ${h(signature.name)}</p>`;
+  return `<p>${h(record.consent_statement)}</p>${evidence}`;
+}
+
+function conflictReview(req, visit) {
+  if (!canReview(req.staff) || !visit.conflicts?.length) return '';
+  return `<section class="staff-panel staff-stack"><h2>Conflicting offline edits</h2>
+    <p>The current version is above. Check each incoming version before choosing. The unselected version stays in the record history.</p>
+    ${visit.conflicts.map(item => {
+      const values = [
+        ['Date',date(item.observed_on)], ['Recorded by',item.recorder], ['Site',item.site || '—'],
+        ['Pillars',item.pillars.join(', ')], ['Coordinates',`${item.latitude}, ${item.longitude}`],
+        ['Note',item.note || '—'], ...metricFacts(item),
+      ];
+      return `<article class="staff-panel staff-stack"><h3>Incoming offline version</h3>
+        <dl class="staff-facts">${values.map(([label,value]) => `<div><dt>${h(label)}</dt><dd>${h(value)}</dd></div>`).join('')}</dl>
+        ${item.photos.map(photo => `<p><a href="${portal}/photos/${h(photo.id)}">View photo: ${h(photo.alt)}</a></p>`).join('')}
+        <form class="staff-actions" method="post" action="${visitList}/${h(visit.entry_id)}/conflict">
+          ${csrf(req)}<input type="hidden" name="revision" value="${h(item.revision_id)}">
+          <button class="button" type="submit" name="keep" value="current">Keep current version</button>
+          <button class="button" type="submit" name="keep" value="incoming">Use incoming version</button>
+        </form></article>`;
+    }).join('')}
+  </section>`;
+}
+
 function visitDetails(req, visit) {
   const facts = [
     ['Date', date(visit.observed_on)], ['Recorded by', visit.recorder], ['Site', visit.site || '—'],
     ['Pillars', visit.pillars.join(', ')], ['Coordinates', `${visit.latitude}, ${visit.longitude}`], ['Note', visit.note || '—'],
+    ...metricFacts(visit),
   ];
   return `<p><a href="${visitList}">Back to visits</a></p>
     <section class="staff-panel staff-stack staff-narrow">
@@ -130,10 +169,12 @@ function visitDetails(req, visit) {
         ${photo.consentRecords?.length ? `<details><summary>View consent records</summary>
           <ul>${photo.consentRecords.map(record => `<li>${h(record.private_name)}<br>
             Consent from ${h(record.consent_giver_name)} (${h(consentRoles[record.consent_giver_role])})<br>
-            ${h(consentDateFormat.format(record.granted_at))} Solomon Islands time</li>`).join('')}</ul></details>` : ''}
+            ${h(consentDateFormat.format(record.granted_at))} Solomon Islands time${signedEvidence(record)}</li>`).join('')}</ul></details>` : ''}
         ${canReview(req.staff) && !photo.withdrawn ? `<form method="post" action="${visitList}/${h(visit.entry_id)}/photos/${h(photo.item_id)}/withdraw">
           ${csrf(req)}<button class="button" type="submit">Withdraw photo</button></form>` : ''}
       </div>`).join('')}</div></section>` : ''}
+    ${conflictReview(req, visit)}
+    ${canReview(req.staff) ? '<script src="/field-signature-review.js" defer></script>' : ''}
     ${canReview(req.staff) ? `<form class="staff-panel staff-stack staff-narrow" method="post" action="${visitList}/${h(visit.entry_id)}/review">
       <h2>Review visit</h2>${csrf(req)}
       <p>Approval publishes the visit’s public location and eligible photos. Visit notes and consent records stay private.</p>
@@ -235,6 +276,11 @@ function registerAdminRoutes(app, layout) {
   app.get(visitList + '/:id', staffAccess, async (req, res) => {
     const visit = await visits.getVisit(checkId(req.params.id), ownOnly(req.staff), canReview(req.staff));
     send(req, res, visit.initiative, visitDetails(req, visit), visitList);
+  });
+  app.post(visitList + '/:id/conflict', staffAccess, requirePermission('visits.review'), checkCsrf, async (req, res) => {
+    const id = checkId(req.params.id);
+    await visits.resolveConflict(id, req.body.revision, req.body.keep, req.staff.staff_id);
+    res.redirect(303, visitList + '/' + id);
   });
   app.post(visitList + '/:id/review', staffAccess, requirePermission('visits.review'), checkCsrf, async (req, res) => {
     const id = checkId(req.params.id);

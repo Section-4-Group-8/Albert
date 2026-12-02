@@ -1,4 +1,7 @@
 const { escapeHtml, httpError } = require('./site-data');
+const express = require('express');
+const path = require('node:path');
+const offline = require('./field-offline-data');
 const { responseError, logServerError } = require('./request-errors');
 const { checkCsrf, fieldAccess, fieldAppUrl, fieldLoginUrl, fieldSessions, signOutField } = require('./project-auth');
 const { fieldPostOrigin, pendingChallenge, beginFieldSignIn, finishFieldSignIn } = require('./field-auth');
@@ -91,19 +94,38 @@ function registerFieldApp(app, { readView, layout }) {
     const nextPage = { 'signed-in': fieldAppUrl, 'password-updated': fieldLoginUrl + '?updated=1', verify: verifyUrl };
     return res.redirect(303, nextPage[outcome]);
   });
-  app.get(fieldAppUrl, fieldAccess, requirePermission('visits.create'), (req, res) => fieldPage(res, {
-    heading: 'You’re signed in',
-    description: 'Your staff account is connected to SRCA Field.',
-    actions: `<form method="post" action="${fieldAppUrl}logout" class="field-app-signout">
-        ${csrfField(req)}
-        <button class="field-app-secondary" type="submit">Sign out</button>
-      </form>`,
-  }));
+  const canRecord = requirePermission('visits.create');
+  const shellPath = path.join(__dirname, 'public', 'field', 'shell.html');
+  app.get([fieldAppUrl, fieldAppUrl + 'new', fieldAppUrl + 'edit'], fieldAccess, canRecord, (_req, res) => {
+    res.sendFile(shellPath);
+  });
+
+  const json = express.json({ limit: '512kb' });
+  const raw = express.raw({ type: 'application/octet-stream', limit: '64kb' });
+  const csrfHeader = (req, res, next) => checkCsrf({
+    body: { csrf: req.get('X-SRCA-CSRF') },
+    session: req.session,
+  }, res, next);
+  app.get(fieldAppUrl + 'api/session', fieldAccess, canRecord, (req, res) => {
+    res.json({ owner: String(req.staff.staff_id), csrf: req.session.csrf });
+  });
+  app.get(fieldAppUrl + 'api/bootstrap', fieldAccess, canRecord, async (req, res) => {
+    res.json(await offline.bootstrap(req.staff.staff_id));
+  });
+  app.put(fieldAppUrl + 'api/photos/:id/:part', fieldPostOrigin, fieldAccess, canRecord, csrfHeader, raw,
+    async (req, res) => {
+      await offline.uploadPart(req.staff.staff_id, req.params.id, req.params.part, req.body);
+      res.sendStatus(204);
+    });
+  app.post(fieldAppUrl + 'api/entries', fieldPostOrigin, fieldAccess, canRecord, csrfHeader, json, async (req, res) => {
+    res.json(await offline.syncEntry(req.staff, req.body));
+  });
   app.post(fieldAppUrl + 'logout', fieldPostOrigin, fieldSessions, checkCsrf, signOutField);
   app.use('/field', (error, req, res, next) => {
     if (res.headersSent) return next(error);
     const { status, message } = responseError(error);
-    if (status >= 500) logServerError(error, 'Field sign-in failed:');
+    if (status >= 500) logServerError(error, 'Field request failed:');
+    if (req.path.startsWith('/api/')) return res.status(status).json({ error: message });
     const pending = pendingChallenge(req);
     if (pending && req.path === '/verify' && [400, 429, 503].includes(status)) {
       return verification(req, res, pending, message, status);

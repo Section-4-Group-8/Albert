@@ -1,0 +1,557 @@
+(() => {
+  const store = fieldStore;
+  const byId = id => document.getElementById(id);
+  const form = byId('entry-form');
+  const consentForm = byId('consent-form');
+  const modal = byId('consent-dialog');
+  const pad = byId('signature');
+  const ctx = pad.getContext('2d');
+  const editor = location.pathname === '/field/new' || location.pathname === '/field/edit';
+  const labels = { visit:'Project visit', people_served:'People served', business_metrics:'Business metrics' };
+  const statuses = { draft:'Draft on phone', queued:'Waiting to sync', synced:'Sent for review',
+    conflict:'Conflicting edit · with reviewer', blocked:'Needs attention', approved:'Approved', rejected:'Rejected', pending:'Pending review' };
+  let owner, context, current, strokes = [], tracing = false, consentPhoto, consentUrl;
+  let photoUrls = [];
+  let writes = Promise.resolve();
+  let syncing = false;
+  let previewBusy = false;
+  let worker;
+  const uniqueId = () => crypto.randomUUID();
+  const now = () => new Date(Date.now() + 11*60*60*1000).toISOString().slice(0,10);
+  const val = key => form.elements.namedItem(key);
+  const cval = key => consentForm.elements.namedItem(key);
+  const message = value => { byId('app-message').textContent = value || ''; };
+  const saveStatus = value => { byId('save-status').textContent = value || ''; };
+  const html = (tag, text, className) => {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  };
+  function button(label, handler) {
+    const element = html('button',label,'secondary');
+    element.type = 'button';
+    element.addEventListener('click',handler);
+    return element;
+  }
+  function badge(status) {
+    const item = html('span',statuses[status] || status,'badge');
+    item.dataset.state = status;
+    return item;
+  }
+  function network() {
+    byId('network').textContent = navigator.onLine ? 'Online' : 'Offline';
+    byId('sign-out').disabled = !navigator.onLine;
+  }
+  function onlineError(error) {
+    return error?.status === 401 ? 'Sign in again to send the entries on this phone.' :
+      'Sync paused. Your unsent entries are still on this phone.';
+  }
+
+  async function getContext() {
+    const previous = await store.getDevice('owner');
+    owner = previous;
+    if (!navigator.onLine) return owner && store.getDevice('context:' + owner);
+    let session;
+    try { session = await store.api('session'); }
+    catch (error) {
+      if (error.status === 401) {
+        owner = null;
+        await store.setDevice('owner',null);
+        throw error;
+      }
+      message('Connection unavailable. Using the information saved on this phone.');
+      return owner && store.getDevice('context:' + owner);
+    }
+    owner = session.owner;
+    await store.setDevice('owner',owner);
+    try {
+      const data = await store.api('bootstrap');
+      await store.setDevice('context:' + owner,data);
+      return data;
+    } catch (error) {
+      const cached = await store.getDevice('context:' + owner);
+      if (!cached) throw error;
+      message('Project and pillar lists are temporarily unavailable. Using the saved lists.');
+      return cached;
+    }
+  }
+
+  function setOptions(select, values, selected, first) {
+    const placeholder = new Option(first,'',false,!selected);
+    select.replaceChildren(placeholder);
+    for (const [key,label] of values) select.add(new Option(label,key,false,key===String(selected)));
+  }
+
+  async function dashboard() {
+    const local = await store.entries(owner);
+    const entries = byId('entry-list');
+    entries.replaceChildren();
+    const known = new Set();
+    const ordered = [...local].sort((a,b) => b.savedAt-a.savedAt);
+    for (const item of ordered) {
+      const remote = context.records.find(record => record.entry_id === item.entry);
+      if (remote && (item.status === 'synced' ||
+          (item.status === 'conflict' && remote.conflicts && !remote.conflicts.includes(item.revision)))) continue;
+      known.add(item.entry);
+      addCard(entries,item.entry,item.title || labels[item.type || item.fields?.type],
+        item.date || item.fields?.date,item.status,['draft','blocked'].includes(item.status),item.error);
+    }
+    for (const record of context.records) {
+      if (!known.has(record.entry_id)) addCard(entries,record.entry_id,record.initiative,record.observed_on,record.status,true);
+    }
+    if (!entries.children.length) entries.append(html('p','Your saved entries will appear here.','empty'));
+  }
+
+  function addCard(container, id, title, date, status, editable, error) {
+    const card = html('article',null,'entry');
+    const row = html('div',null,'entry-card');
+    const info = html('div');
+    info.append(html('h3',title || 'Field entry','entry-name'),html('p',date || ''));
+    if (error) info.append(html('p',error));
+    const actions = html('div',null,'row');
+    actions.append(badge(status));
+    if (editable) {
+      const edit = html('a',status === 'draft' ? 'Continue draft' : 'Edit','secondary');
+      edit.href = '/field/edit?id=' + encodeURIComponent(id);
+      actions.append(edit);
+    }
+    row.append(info,actions);
+    card.append(row);
+    container.append(card);
+  }
+
+  function updateInputs(preferred = val('initiative')?.value) {
+    const isBusiness = val('type').value === 'business_metrics';
+    const options = context.options.initiatives.filter(item => !isBusiness || item.initiative_kind === 'business');
+    setOptions(val('initiative'), options.map(item => [item.initiative_id,item.name]),preferred,'Choose a project or business');
+    val('initiative').disabled = Boolean(current.base);
+    byId('business-fields').hidden = !isBusiness;
+    byId('people-fields').hidden = isBusiness;
+    val('people').required = val('type').value === 'people_served';
+    val('people').disabled = isBusiness;
+    val('reportingMonth').required = isBusiness;
+    for (const key of ['reportingMonth','employees','hours','revenue']) val(key).disabled = !isBusiness;
+  }
+
+  async function openEditor() {
+    const id = new URLSearchParams(location.search).get('id');
+    if (id) {
+      const saved = await store.read(owner,id);
+      if (saved && ['draft','blocked'].includes(saved.status)) {
+        current = { ...saved, status:'draft' };
+      } else {
+        const record = context.records.find(item => item.entry_id === id);
+        if (!record || (saved && ['queued','conflict'].includes(saved.status))) {
+          throw new Error('This entry is not available to edit. Open it from the dashboard.');
+        }
+        current = {
+          owner, entry:id, revision:uniqueId(), base:record.revision_id, status:'draft',
+          fields:{ type:record.entry_type, initiative:record.initiative_id, site:record.site_id, date:record.observed_on,
+            latitude:record.latitude, longitude:record.longitude, note:record.note, people:record.people_served,
+            reportingMonth:record.reporting_month, employees:record.employees, hours:record.hours, revenue:record.monthly_revenue,
+            pillars:record.pillars },
+          photos:record.photos.map(reuse => ({ reuse })), title:record.initiative, savedAt:Date.now(),
+        };
+      }
+    } else {
+      current = { owner, entry:uniqueId(), revision:uniqueId(), base:null, status:'draft',
+        fields:{ type:'visit', date:now(), reportingMonth:now().slice(0,7), pillars:[] }, photos:[], savedAt:Date.now() };
+    }
+
+    for (const key of ['type','date','latitude','longitude','note','people','reportingMonth','employees','hours','revenue']) {
+      if (current.fields[key] != null) val(key).value = current.fields[key];
+    }
+    setOptions(val('site'), context.options.sites.map(item => [item.site_id,item.name]),current.fields.site,'Choose a site');
+    const pillars = byId('pillar-options');
+    for (const pillar of context.options.pillars) {
+      const label = html('label',null,'check');
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.name = 'pillars';
+      checkbox.value = pillar.pillar_code;
+      checkbox.checked = current.fields.pillars.includes(pillar.pillar_code);
+      label.append(checkbox,document.createTextNode(pillar.label));
+      pillars.append(label);
+    }
+    if (current.base) val('type').disabled = true;
+    updateInputs(current.fields.initiative);
+    byId('entry-title').textContent = id ? 'Edit field entry' : 'New field entry';
+    renderPhotos();
+    byId('editor').hidden = false;
+    if (!id) await persist();
+    if (!current.base && !val('latitude').value && navigator.permissions) {
+      navigator.permissions.query({ name:'geolocation' }).then(permission => {
+        if (permission.state === 'granted' && !val('latitude').value) byId('gps').click();
+      }).catch(()=>{});
+    }
+  }
+
+  function snapshot() {
+    const inputs = new FormData(form);
+    const fields = Object.fromEntries(inputs);
+    fields.pillars = inputs.getAll('pillars');
+    fields.type = val('type').value;
+    fields.initiative = val('initiative').value;
+    current.fields = fields;
+    current.title = context.options.initiatives.find(item => item.initiative_id === fields.initiative)?.name;
+    current.savedAt = Date.now();
+  }
+  function persist() {
+    snapshot();
+    const data = structuredClone(current);
+    const save = writes.catch(() => {}).then(() => store.save(data));
+    writes = save;
+    save.then(() => {
+      if (current.status === 'draft') {
+        history.replaceState(null,'','/field/edit?id=' + encodeURIComponent(current.entry));
+        saveStatus('Draft saved on this phone.');
+      }
+    }, () => saveStatus('The phone could not save this draft. Check available storage.'));
+    return save;
+  }
+
+  function renderPhotos() {
+    photoUrls.forEach(URL.revokeObjectURL);
+    photoUrls = [];
+    const list = byId('photo-list');
+    list.replaceChildren();
+    byId('photo-count').textContent = current.photos.length + ' of 3';
+    byId('photo-picker').disabled = current.photos.length >= 3 || previewBusy;
+    for (const photo of current.photos) {
+      const item = html('article',null,'photo');
+      if (photo.reuse) {
+        item.append(html('h3','Photo from previous version'),html('p','Its saved consent follows this photo.'));
+      } else {
+        const preview = html('img',null,'thumb');
+        preview.src = URL.createObjectURL(photo.blob);
+        photoUrls.push(preview.src);
+        preview.alt = 'Attached photo preview';
+        const description = html('label','Photo description');
+        const alt = document.createElement('input');
+        alt.maxLength = 250;
+        alt.required = true;
+        alt.value = photo.alt;
+        alt.addEventListener('input',() => { photo.alt = alt.value; void persist().catch(()=>{}); });
+        description.append(alt);
+        const label = html('label','Who can be recognized in this photo?');
+        const people = document.createElement('select');
+        setOptions(people,[['no','No recognizable people'],['yes','One or more people']],photo.identifiable === true
+          ? 'yes' : photo.identifiable === false ? 'no' : '', 'Choose one');
+        people.required = true;
+        people.addEventListener('change', () => {
+          if (people.value === 'no' && photo.people.length && !confirm('Remove the signed forms for this photo?')) {
+            people.value = 'yes';
+            return;
+          }
+          photo.identifiable = people.value ? people.value === 'yes' : null;
+          photo.confirmed = Boolean(people.value);
+          if (people.value === 'no') photo.people = [];
+          renderPhotos();
+          void persist().catch(()=>{});
+        });
+        label.append(people);
+        item.append(preview,description,label);
+        if (photo.identifiable === true) {
+          for (const [index,person] of photo.people.entries()) {
+            const row = html('div',null,'row between');
+            row.append(html('span','Signed: ' + (person.role === 'guardian' ? person.giver : person.subject)),
+              button('Remove consent',() => {
+                if (!confirm('Remove this signed consent?')) return;
+                photo.people.splice(index,1); renderPhotos(); void persist().catch(()=>{});
+              }));
+            item.append(row);
+          }
+          const sign = button('Collect signature',() => openConsent(photo));
+          sign.disabled = photo.people.length >= 15;
+          item.append(sign);
+        }
+      }
+      item.append(button('Remove photo',() => {
+        if (!confirm('Remove this photo from this version?')) return;
+        current.photos = current.photos.filter(value => value !== photo);
+        renderPhotos();
+        void persist().catch(()=>{});
+      }));
+      list.append(item);
+    }
+  }
+
+  async function openImage(file) {
+    if (window.createImageBitmap) return createImageBitmap(file);
+    const url = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      const loaded = new Promise((resolve,reject) => { image.onload=resolve; image.onerror=reject; });
+      image.src=url;
+      await loaded;
+      return image;
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  async function jpegWithoutMetadata(blob) {
+    const bytes = new DataView(await blob.arrayBuffer());
+    const kept = [blob.slice(0,2)];
+    for (let offset=2; offset+4<=bytes.byteLength;) {
+      const marker = bytes.getUint16(offset);
+      const length = bytes.getUint16(offset+2);
+      const end = offset + 2 + length;
+      if (marker === 0xffda) {
+        kept.push(blob.slice(offset));
+        return new Blob(kept,{type:'image/jpeg'});
+      }
+      if (length < 2 || end > bytes.byteLength) break;
+      // Canvas exports can include a color profile. Drop all metadata before saving.
+      if ((marker < 0xffe0 || marker > 0xffef) && marker !== 0xfffe) kept.push(blob.slice(offset,end));
+      offset=end;
+    }
+    throw new Error('Could not prepare that JPEG photo.');
+  }
+
+  async function compressedPhoto(file) {
+    if (!file?.size || file.size > 24*1024*1024) throw new Error('Choose an image smaller than 24 MB.');
+    const image = await openImage(file);
+    try {
+      const canvas = document.createElement('canvas');
+      let scale = Math.min(1,1200 / Math.max(image.width,image.height));
+      for (const quality of [.74,.59,.46,.36]) {
+        canvas.width = Math.max(1,Math.round(image.width*scale));
+        canvas.height = Math.max(1,Math.round(image.height*scale));
+        const painter = canvas.getContext('2d',{alpha:false});
+        painter.fillStyle = '#fff';
+        painter.fillRect(0,0,canvas.width,canvas.height);
+        painter.drawImage(image,0,0,canvas.width,canvas.height);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve,'image/jpeg',quality));
+        if (blob?.size <= 250000) return jpegWithoutMetadata(blob);
+        scale *= .8;
+      }
+      throw new Error('Choose a smaller photo.');
+    } finally { image.close?.(); }
+  }
+
+  function openConsent(photo) {
+    consentPhoto = photo;
+    strokes = [];
+    draw();
+    consentForm.reset();
+    byId('consent-error').textContent = '';
+    byId('consent-statement').textContent = fieldPhotoConsent.statement;
+    consentUrl = URL.createObjectURL(photo.blob);
+    byId('consent-photo').src = consentUrl;
+    updateConsent();
+    modal.showModal();
+  }
+  function updateConsent() {
+    if (cval('minor').checked) cval('role').value = 'guardian';
+    const guardian = cval('role').value === 'guardian';
+    const typed = cval('method').value === 'typed';
+    byId('giver-field').hidden = !guardian;
+    cval('giver').required = guardian;
+    byId('typed-signature').hidden = !typed;
+    cval('signatureName').required = typed;
+    byId('drawn-signature').hidden = typed;
+  }
+  function draw() {
+    ctx.clearRect(0,0,pad.width,pad.height);
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#183247';
+    for (const points of strokes) {
+      ctx.beginPath();
+      for (const [index,[x,y]] of points.entries()) {
+        if (index) ctx.lineTo(x * pad.width / 1000,y * pad.height / 1000);
+        else ctx.moveTo(x * pad.width / 1000,y * pad.height / 1000);
+      }
+      ctx.stroke();
+    }
+  }
+  function signaturePoint(event) {
+    const rect = pad.getBoundingClientRect();
+    const scaled = (value, start, size) => Math.round(Math.max(0,Math.min(1000,(value-start)*1000/size)));
+    return [scaled(event.clientX,rect.left,rect.width),scaled(event.clientY,rect.top,rect.height)];
+  }
+  pad.addEventListener('pointerdown', event => {
+    if (strokes.length >= 40 || strokes.flat().length >= 450 || tracing) return;
+    tracing = true;
+    pad.setPointerCapture(event.pointerId);
+    strokes.push([signaturePoint(event)]);
+  });
+  pad.addEventListener('pointermove', event => {
+    if (!tracing || !pad.hasPointerCapture(event.pointerId) || strokes.flat().length >= 450) return;
+    const points = strokes.at(-1);
+    const point = signaturePoint(event);
+    if (Math.hypot(point[0]-points.at(-1)[0],point[1]-points.at(-1)[1]) < 3) return;
+    points.push(point);
+    draw();
+  });
+  pad.addEventListener('lostpointercapture',() => { tracing = false; });
+  byId('clear-signature').addEventListener('click',() => { strokes=[]; draw(); });
+  byId('close-consent').addEventListener('click',() => modal.close());
+  modal.addEventListener('close',() => { if (consentUrl) URL.revokeObjectURL(consentUrl); consentUrl=undefined; });
+  consentForm.addEventListener('change',updateConsent);
+  consentForm.addEventListener('submit',async event => {
+    event.preventDefault();
+    const fields = Object.fromEntries(new FormData(consentForm));
+    const subject = fields.subject.trim();
+    const giver = fields.role === 'guardian' ? fields.giver.trim() : subject;
+    const error = byId('consent-error');
+    let signature;
+    if (fields.method === 'typed' && fields.signatureName?.trim().toLowerCase() === giver.toLowerCase() && giver) {
+      signature = { method:'typed', name:giver };
+    } else if (fields.method === 'drawn' && strokes.flat().length >= 3) {
+      const xs = strokes.flat().map(point => point[0]);
+      if (Math.max(...xs)-Math.min(...xs) >= 12) signature = { method:'drawn', strokes };
+    }
+    if (!subject || !giver || !signature || !fields.agreed) {
+      error.textContent = 'Enter the signer’s details, sign the form, and confirm their permission.';
+      return;
+    }
+    const permission = {
+      subject,giver,minor:Boolean(fields.minor),role:fields.role,signature,agreed:true,
+      granted:new Date().toISOString(),version:fieldPhotoConsent.version,
+    };
+    consentPhoto.people.push(permission);
+    try {
+      await persist();
+      modal.close();
+      renderPhotos();
+    } catch {
+      consentPhoto.people.pop();
+      error.textContent = 'The signature could not be saved. Check available storage and try again.';
+    }
+  });
+
+  byId('photo-picker').addEventListener('change',async event => {
+    const file = event.currentTarget.files[0];
+    if (!file || current.photos.length >= 3 || previewBusy) return;
+    previewBusy = true;
+    byId('photo-picker').value = '';
+    renderPhotos();
+    saveStatus('Preparing photo…');
+    try {
+      const blob = await compressedPhoto(file);
+      current.photos.push({ id:uniqueId(),blob,alt:'',identifiable:null,confirmed:false,people:[],next:0 });
+      await persist();
+    } catch (error) { saveStatus(error.message || 'This photo could not be loaded.'); }
+    finally { previewBusy=false; renderPhotos(); }
+  });
+  byId('gps').addEventListener('click',() => {
+    if (!navigator.geolocation) { saveStatus('GPS unavailable. Enter the coordinates manually.'); return; }
+    saveStatus('Getting your location…');
+    navigator.geolocation.getCurrentPosition(({coords}) => {
+      val('latitude').value = coords.latitude.toFixed(6);
+      val('longitude').value = coords.longitude.toFixed(6);
+      void persist().catch(()=>{});
+    },() => saveStatus('The phone could not get a GPS fix. Try outside or enter coordinates manually.'),
+    {enableHighAccuracy:true,timeout:12000,maximumAge:0});
+  });
+  form.addEventListener('change',event => {
+    if (event.target.name === 'type') updateInputs();
+    if (event.target.id !== 'photo-picker') void persist().catch(()=>{});
+  });
+  form.addEventListener('input',event => {
+    if (event.target.name === 'note' || ['latitude','longitude','people','employees','hours','revenue'].includes(event.target.name)) {
+      void persist().catch(()=>{});
+    }
+  });
+  form.addEventListener('submit',async event => {
+    event.preventDefault();
+    if (previewBusy) { saveStatus('Wait for the photo to finish preparing.'); return; }
+    snapshot();
+    if (!current.fields.pillars.length) { saveStatus('Choose at least one pillar.'); return; }
+    if (current.fields.type === 'business_metrics' && !['employees','hours','revenue'].some(key => current.fields[key])) {
+      saveStatus('Enter at least one business metric.'); return;
+    }
+    if (current.photos.some(photo => !photo.reuse && (!photo.alt.trim() || !photo.confirmed ||
+      (photo.identifiable && !photo.people.length)))) {
+      saveStatus('Finish the description and required consent forms for every photo.'); return;
+    }
+    const submit = event.submitter;
+    submit.disabled = true;
+    current.status = 'queued';
+    try {
+      await persist();
+      await registerSync();
+      location.assign('/field/');
+    } catch {
+      current.status = 'draft';
+      saveStatus('Could not save the entry. Free up phone storage and try again.');
+      submit.disabled = false;
+    }
+  });
+
+  async function registerSync() {
+    if (navigator.storage?.persist) void navigator.storage.persist().catch(()=>{});
+    if (worker?.sync) await worker.sync.register('srca-field-entries').catch(()=>{});
+  }
+  async function sync(update = false) {
+    if (syncing || !owner || !navigator.onLine) return;
+    syncing = true;
+    byId('sync').disabled = true;
+    try {
+      const changed = await store.sync();
+      if (update || changed) {
+        const refreshed = await store.api('bootstrap');
+        context = refreshed;
+        await store.setDevice('context:' + owner,refreshed);
+      }
+      if (update) message('Sync checked. You can see each entry’s status below.');
+    } catch (error) { message(onlineError(error)); }
+    finally {
+      syncing = false;
+      byId('sync').disabled = false;
+      if (!editor && owner) await dashboard();
+    }
+  }
+  byId('sync').addEventListener('click',() => {
+    if (!navigator.onLine) message('You’re offline. Sync will resume when the connection returns.');
+    else void sync(true);
+  });
+  byId('sign-out').addEventListener('click',async event => {
+    const control = event.currentTarget;
+    control.disabled = true;
+    try {
+      const session = await store.api('session');
+      const response = await fetch('/field/logout',{ method:'POST',body:new URLSearchParams({csrf:session.csrf}) });
+      if (!response.ok || !response.redirected) throw new Error('Sign-out was interrupted.');
+      await store.setDevice('owner',null);
+      location.assign('/field/login');
+    } catch { message('Reconnect before signing out.'); control.disabled=false; }
+  });
+
+  async function start() {
+    network();
+    try {
+      context = await getContext();
+      if (!owner || !context) throw new Error('Sign in online once and open the dashboard before going into the field.');
+      if (navigator.serviceWorker) {
+        const registration = navigator.onLine ? navigator.serviceWorker.register('/field/worker.js')
+          : navigator.serviceWorker.getRegistration('/field/');
+        registration.then(registration => {
+          worker = registration;
+          return registerSync();
+        }).catch(() => message('Offline setup did not finish. Reopen the app when connected.'));
+        navigator.serviceWorker.addEventListener('message', event => {
+          if (event.data?.type === 'field-sync-complete' && !editor) void sync(true);
+        });
+      }
+      if (editor) await openEditor();
+      else {
+        byId('dashboard').hidden = false;
+        byId('create').hidden = !context.options.initiatives.length || !context.options.pillars.length;
+        await dashboard();
+        message(byId('create').hidden ? 'Ask an SRCA administrator to add projects and pillars before recording entries.' : '');
+      }
+      window.addEventListener('online',() => { network(); void sync(true); });
+      window.addEventListener('offline',network);
+      setInterval(() => void sync(),30000);
+      void sync();
+    } catch (error) {
+      byId('locked').hidden = false;
+      message(error.message || 'This device could not open SRCA Field.');
+    }
+  }
+  void start();
+})();
+

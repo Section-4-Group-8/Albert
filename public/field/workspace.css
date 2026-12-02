@@ -1,0 +1,59 @@
+:root{--ocean:#124b78;--green:#246b46;--gold:#f2c94c;--sand:#f3ebdd;--ink:#183247;--line:#c9d3d2;--background:#f8f6ef}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--background);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+h1,h2,h3{font-family:Georgia,serif;line-height:1.2;margin:0}
+h1{font-size:clamp(1.65rem,5vw,2.5rem)}
+h2{font-size:1.25rem}
+h3{font-size:1.05rem}
+p{margin:0}
+a{color:var(--ocean)}
+:focus-visible{outline:3px solid var(--ocean);outline-offset:3px}
+.mast :focus-visible{outline-color:var(--gold)}
+.wrap{max-width:850px;width:calc(100% - 2rem);margin-inline:auto}
+.mast{background:var(--ink);border-bottom:4px solid var(--gold);color:white}
+.mast-content,.row{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.mast-content,.between{justify-content:space-between}
+.mast-content{padding-block:.7rem}
+.brand{display:flex;align-items:center;gap:.55rem;color:white;text-decoration:none;font:bold 1.45rem Georgia,serif}
+.brand img{width:42px;height:42px;border-radius:.55rem;background:white}
+.connection{font-size:.78rem;border:1px solid #adc2ce;border-radius:.4rem;padding:.25rem .45rem}
+main{padding-block:1.5rem 3rem}
+.lead{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:1rem;margin-bottom:1.25rem}
+.lead p,#locked p{margin-top:.45rem;color:#405761}
+.panel{padding:clamp(.85rem,3vw,1.4rem);margin-block:1rem;background:white;border:1px solid #dadfd7;border-radius:.8rem}
+.stack{display:grid;gap:.78rem}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem .75rem}
+.primary,.secondary,.back{display:inline-flex;min-height:46px;align-items:center;justify-content:center;max-width:100%;padding:.45rem .8rem;font:700 .95rem system-ui,sans-serif;text-decoration:none;border-radius:.45rem;cursor:pointer}
+.primary{background:var(--ocean);color:white;border:1px solid var(--ocean)}
+.secondary{background:white;color:var(--ocean);border:1px solid #8da3ae}
+.back{text-decoration:underline;padding-inline:0}
+.primary:disabled,.secondary:disabled{opacity:.6;cursor:default}
+label{font-weight:650;display:block}
+label span{font-weight:400}
+select,input:not([type=checkbox]),textarea{width:100%;min-height:46px;display:block;border:1px solid #879c9f;border-radius:.4rem;padding:.5rem .55rem;background:white;color:var(--ink);font:inherit;margin-top:.22rem}
+textarea{resize:vertical}
+fieldset{border:0;padding:0;min-width:0}
+legend{font-weight:650;padding:0 0 .3rem}
+.check{min-height:44px;display:inline-flex;align-items:center;gap:.45rem;padding-right:.75rem}
+.check input{accent-color:var(--green);width:1.1rem;height:1.1rem}
+.entry,.photo{display:grid;gap:.45rem;border-top:1px solid #dce1dc;padding:.65rem 0}
+.entry p,.photo p{font-size:.9rem}
+.entry-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.55rem}
+.entry-name{overflow-wrap:anywhere}
+.badge{display:inline-flex;align-items:center;background:#e9f0eb;color:#225834;font-size:.8rem;font-weight:700;padding:.2rem .5rem;border-radius:.4rem}
+.badge[data-state="queued"],.badge[data-state="draft"]{color:#124b78;background:#e9f1f8}
+.badge[data-state="blocked"],.badge[data-state="conflict"]{color:#803028;background:#faece7}
+.notice:not(:empty){padding:.5rem .65rem;margin:.6rem 0;background:#eaf2ed;border-left:3px solid var(--green)}
+.notice:empty{display:none}
+.empty{padding:.6rem 0;color:#405761}
+dialog{width:min(94vw,570px);max-height:90svh;border-radius:.8rem;border:1px solid var(--line);color:var(--ink);padding:1rem}
+dialog::backdrop{background:#183247b0}
+#consent-photo,.thumb{max-width:100%;height:auto;object-fit:contain;border-radius:.35rem;background:var(--sand)}
+#consent-photo{max-height:135px}
+.thumb{width:120px;max-height:82px}
+canvas{width:100%;height:auto;background:white;display:block;border:1px solid #879c9f;border-radius:.4rem;touch-action:none;margin-bottom:.4rem}
+.skip{position:absolute;left:.7rem;top:.5rem;transform:translateY(-150%);background:white;padding:.5rem}
+.skip:focus{transform:none}
+@media(max-width:530px){.lead,.fields{grid-template-columns:minmax(0,1fr)}.lead .primary{justify-self:start}.entry-card{grid-template-columns:minmax(0,1fr)}.connection{margin-left:auto}}
+

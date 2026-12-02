@@ -3,6 +3,7 @@ const { randomUUID } = require('node:crypto');
 const { httpError, input, recordId, transaction } = require('./site-data');
 
 const visitStatuses = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' };
+const recordedTypes = "('visit','people_served','business_metrics')";
 const isVisitId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 const visitRevision = `
   FROM field_entry f
@@ -10,8 +11,8 @@ const visitRevision = `
   JOIN staff_user recorder ON recorder.staff_id = f.recorder_id
   JOIN LATERAL (
     SELECT r.* FROM entry_revision r
-    WHERE r.entry_id = f.entry_id
-    ORDER BY r.received_at DESC, r.revision_id DESC LIMIT 1
+    WHERE r.entry_id=f.entry_id AND coalesce(to_jsonb(r)->>'field_sync_state','accepted')='accepted'
+    ORDER BY coalesce((to_jsonb(r)->>'field_sync_promoted_at')::timestamptz,r.received_at) DESC,r.revision_id DESC LIMIT 1
   ) r ON true
   LEFT JOIN site s USING (site_id)
   LEFT JOIN LATERAL (
@@ -26,13 +27,13 @@ async function listVisits(recorderId, status, before) {
     SELECT f.entry_id, i.name AS initiative, s.name AS site, recorder.email_display AS recorder,
            r.observed_on::text AS observed_on, COALESCE(review.decision, 'pending') AS status
     ${visitRevision}
-    WHERE f.entry_type = 'visit'
+    WHERE f.entry_type IN ${recordedTypes}
       AND ($1::bigint IS NULL OR f.recorder_id = $1)
       AND ($2::text IS NULL OR COALESCE(review.decision, 'pending') = $2)
       AND ($3::uuid IS NULL OR (r.observed_on, f.entry_id) < (
         SELECT cursor_revision.observed_on, cursor_revision.entry_id FROM entry_revision cursor_revision
-        WHERE cursor_revision.entry_id = $3
-        ORDER BY cursor_revision.received_at DESC, cursor_revision.revision_id DESC LIMIT 1
+        WHERE cursor_revision.entry_id=$3 AND coalesce(to_jsonb(cursor_revision)->>'field_sync_state','accepted')='accepted'
+        ORDER BY coalesce((to_jsonb(cursor_revision)->>'field_sync_promoted_at')::timestamptz,cursor_revision.received_at) DESC,cursor_revision.revision_id DESC LIMIT 1
       ))
     ORDER BY r.observed_on DESC, f.entry_id DESC LIMIT 51
   `, [recorderId, status, before]);
@@ -60,14 +61,17 @@ async function visitOptions() {
 
 async function getVisit(id, recorderId, includeConsent = false) {
   const { rows: [visit] } = await getPool().query(`
-    SELECT f.entry_id, f.public_revision_id, i.name AS initiative, s.name AS site,
+    SELECT f.entry_id, f.entry_type, f.public_revision_id, i.name AS initiative, s.name AS site,
+      sm.people_served, bm.employees, bm.hours, bm.monthly_revenue, bm.currency_code, bm.reporting_month::text,
            recorder.email_display AS recorder, r.revision_id, r.observed_on::text AS observed_on,
            r.latitude, r.longitude, r.note, review.review_id,
            COALESCE(review.decision, 'pending') AS status,
            ARRAY(SELECT p.label FROM entry_revision_pillar rp JOIN pillar p USING (pillar_code)
                  WHERE rp.revision_id = r.revision_id ORDER BY p.label) AS pillars
     ${visitRevision}
-    WHERE f.entry_type = 'visit' AND f.entry_id = $1
+    LEFT JOIN service_metrics sm ON sm.revision_id=r.revision_id
+    LEFT JOIN business_metrics bm ON bm.revision_id=r.revision_id
+    WHERE f.entry_type IN ${recordedTypes} AND f.entry_id=$1
       AND ($2::bigint IS NULL OR f.recorder_id = $2)
   `, [id, recorderId]);
   if (!visit) throw httpError(404, 'Visit not found.');
@@ -79,12 +83,14 @@ async function getVisit(id, recorderId, includeConsent = false) {
   `, [visit.revision_id])).rows;
   if (includeConsent && visit.photos.length) {
     const { rows } = await getPool().query(`
-      SELECT c.item_id, s.private_name, c.consent_giver_name, c.consent_giver_role, c.granted_at
+      SELECT c.item_id, s.private_name, c.consent_giver_name, c.consent_giver_role, c.granted_at,
+        c.field_signature,c.consent_statement
       FROM item_consent c JOIN consent_subject s USING (subject_id)
       WHERE c.item_id = ANY($1::uuid[]) ORDER BY c.granted_at, c.consent_id
     `, [visit.photos.map(photo => photo.item_id)]);
     for (const photo of visit.photos) photo.consentRecords = rows.filter(row => row.item_id === photo.item_id);
   }
+  if (includeConsent) visit.conflicts = await listConflicts(visit.entry_id);
   return visit;
 }
 
@@ -253,7 +259,7 @@ async function reviewVisit(id, body, staffId) {
     throw httpError(400, 'Choose a valid visit status.');
   }
   return transaction(async client => {
-    const locked = await client.query("SELECT entry_id FROM field_entry WHERE entry_id = $1 AND entry_type = 'visit' FOR UPDATE", [id]);
+    const locked = await client.query(`SELECT entry_id FROM field_entry WHERE entry_id=$1 AND entry_type IN ${recordedTypes} FOR UPDATE`, [id]);
     if (!locked.rowCount) throw httpError(404, 'Visit not found.');
     const { rows: [current] } = await client.query(`
       SELECT r.revision_id, f.public_revision_id, review.review_id, COALESCE(review.decision, 'pending') AS status
@@ -261,6 +267,9 @@ async function reviewVisit(id, body, staffId) {
     `, [id]);
     if (current.revision_id !== revisionId || (current.review_id || '') !== reviewId) {
       throw httpError(409, 'This visit changed since you opened it. Review the current visit before trying again.');
+    }
+    if (decision === 'approved' && (await client.query("SELECT 1 FROM entry_revision WHERE entry_id=$1 AND field_sync_state='conflict' LIMIT 1", [id])).rowCount) {
+      throw httpError(409, 'Resolve the conflicting versions before approving this entry.');
     }
     if (current.status === decision && (decision !== 'approved' || current.public_revision_id === revisionId)) return;
     await client.query('INSERT INTO entry_review (revision_id, reviewer_id, decision) VALUES ($1, $2, $3)', [revisionId, staffId, decision]);
@@ -280,7 +289,7 @@ async function readPhoto(id, staff) {
     ? await getPool().query(`
       SELECT vp.jpeg FROM visit_photo vp JOIN publication_item p USING (item_id)
       JOIN entry_revision r USING (revision_id) JOIN field_entry f USING (entry_id)
-      WHERE p.item_id = $1 AND p.withdrawn_at IS NULL AND f.entry_type = 'visit'
+      WHERE p.item_id = $1 AND p.withdrawn_at IS NULL AND f.entry_type IN ${recordedTypes}
         AND ($2::bigint IS NULL OR f.recorder_id = $2)
     `, [id, staff.recorderId])
     : await getPool().query('SELECT jpeg FROM public_visit_photo WHERE item_id = $1', [id]);
@@ -290,11 +299,16 @@ async function readPhoto(id, staff) {
 
 async function withdrawPhoto(entryId, itemId, staffId) {
   await transaction(async client => {
+    await client.query('SELECT entry_id FROM field_entry WHERE entry_id=$1 FOR UPDATE', [entryId]);
     const result = await client.query(`
-      UPDATE publication_item p SET withdrawn_at = now()
-      FROM visit_photo vp, entry_revision r, field_entry f
-      WHERE p.item_id = $1 AND vp.item_id = p.item_id AND p.revision_id = r.revision_id
-        AND r.entry_id = f.entry_id AND f.entry_id = $2 AND f.entry_type = 'visit' AND p.withdrawn_at IS NULL
+      UPDATE publication_item p SET withdrawn_at=now()
+      FROM entry_revision rev
+      WHERE p.revision_id=rev.revision_id AND rev.entry_id=$2 AND p.withdrawn_at IS NULL
+        AND coalesce(p.original_photo_id,p.item_id)=(
+          SELECT coalesce(s.original_photo_id,s.item_id) FROM publication_item s
+          JOIN visit_photo USING(item_id) JOIN entry_revision r ON r.revision_id=s.revision_id
+          WHERE s.item_id=$1 AND r.entry_id=$2
+        )
     `, [itemId, entryId]);
     if (!result.rowCount) return;
     await client.query(`
@@ -304,4 +318,42 @@ async function withdrawPhoto(entryId, itemId, staffId) {
   });
 }
 
-module.exports = { getVisit, isVisitId, listVisits, readPhoto, reviewVisit, saveVisit, visitOptions, visitStatuses, visitTotals, withdrawPhoto };
+async function listConflicts(id) {
+  const { rows } = await getPool().query(`
+    SELECT r.revision_id,r.observed_on::text,s.name AS site,r.latitude,r.longitude,r.note,
+      sm.people_served,bm.employees,bm.hours,bm.monthly_revenue,bm.currency_code,bm.reporting_month::text,
+      u.email_display AS recorder,
+      ARRAY(SELECT p.label FROM entry_revision_pillar rp JOIN pillar p USING(pillar_code)
+            WHERE rp.revision_id=r.revision_id ORDER BY p.label) AS pillars,
+      coalesce((SELECT json_agg(json_build_object('id',p.item_id,'alt',p.alt_text))
+        FROM publication_item p JOIN visit_photo USING(item_id)
+        WHERE p.revision_id=r.revision_id AND p.withdrawn_at IS NULL),'[]'::json) AS photos
+    FROM entry_revision r JOIN staff_user u ON u.staff_id=r.author_id LEFT JOIN site s USING(site_id)
+    LEFT JOIN service_metrics sm USING(revision_id) LEFT JOIN business_metrics bm USING(revision_id)
+    WHERE r.entry_id=$1 AND r.field_sync_state='conflict' ORDER BY r.received_at
+  `,[id]);
+  return rows;
+}
+
+async function resolveConflict(entryId, revisionId, keep, staffId) {
+  if (!isVisitId(revisionId) || !['current','incoming'].includes(keep)) {
+    throw httpError(400, 'Choose one of the recorded versions.');
+  }
+  return transaction(async db => {
+    const locked = await db.query('SELECT entry_id FROM field_entry WHERE entry_id=$1 FOR UPDATE', [entryId]);
+    const result = locked.rowCount && await db.query(
+      `UPDATE entry_revision SET field_sync_state=$3,
+         field_sync_promoted_at=CASE WHEN $3='accepted' THEN now() ELSE NULL END
+       WHERE entry_id=$1 AND revision_id=$2 AND field_sync_state='conflict'`,
+      [entryId,revisionId,keep === 'incoming' ? 'accepted' : 'discarded']
+    );
+    if (!result?.rowCount) throw httpError(409, 'This conflict has already been reviewed.');
+    await db.query(
+      "INSERT INTO audit_event (actor_id,action,resource_type,resource_key,change_detail) VALUES ($1,'field_conflict_resolved','field_entry',$2,$3)",
+      [staffId,entryId,{ revisionId, keep }]
+    );
+  });
+}
+
+module.exports = { getVisit, isVisitId, listVisits, readPhoto, resolveConflict, reviewVisit, saveVisit,
+  validVisitJpeg, visitOptions, visitStatuses, visitTotals, withdrawPhoto };

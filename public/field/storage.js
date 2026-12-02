@@ -1,0 +1,106 @@
+((root) => {
+  const databaseName = 'srca-field';
+  let database;
+
+  function open() {
+    if (!database) database = new Promise((resolve, reject) => {
+      const request = root.indexedDB.open(databaseName, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        db.createObjectStore('device');
+        db.createObjectStore('entries', { keyPath: ['owner','entry'] }).createIndex('owner','owner');
+      };
+      request.onblocked = () => reject(new Error('Close the other SRCA Field tabs and try again.'));
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    return database;
+  }
+  async function access(store, mode, operation) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(store, mode);
+      const request = operation(tx.objectStore(store));
+      tx.oncomplete = () => resolve(request.result);
+      tx.onerror = tx.onabort = () => reject(tx.error || request.error);
+    });
+  }
+  const getDevice = name => access('device','readonly', store => store.get(name));
+  const setDevice = (name,value) => access('device','readwrite', store => store.put(value,name));
+  const entries = owner => access('entries','readonly', store => store.index('owner').getAll(owner));
+  const save = entry => access('entries','readwrite', store => store.put(entry));
+  const read = (owner,id) => access('entries','readonly', store => store.get([owner,id]));
+
+  async function api(route, options) {
+    const response = await root.fetch('/field/api/' + route, { cache:'no-store', redirect:'manual', ...options });
+    if (response.type === 'opaqueredirect' || [301,302,303,401].includes(response.status)) {
+      throw Object.assign(new Error('Sign in to sync the entries saved on this phone.'),{ status:401 });
+    }
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw Object.assign(new Error(body.error || 'Sync interrupted. The entry is saved on this phone.'),{ status:response.status });
+    }
+    return response.status === 204 ? null : response.json();
+  }
+
+  async function transfer(owner, csrf, entry) {
+    const chunkSize = 65536;
+    for (const photo of entry.photos) {
+      if (photo.reuse) continue;
+      const parts = Math.ceil(photo.blob.size / chunkSize);
+      for (let part = photo.next || 0; part < parts; part++) {
+        await api(`photos/${photo.id}/${part}`, {
+          method:'PUT', headers:{'Content-Type':'application/octet-stream','X-SRCA-CSRF':csrf},
+          body:photo.blob.slice(part*chunkSize,(part+1)*chunkSize),
+        });
+        photo.next = part + 1;
+        await save(entry);
+      }
+    }
+    const photos = entry.photos.map(photo => photo.reuse ? { reuse:photo.reuse } : ({
+      id:photo.id, parts:Math.ceil(photo.blob.size/chunkSize), identifiable:photo.identifiable,
+      confirmed:photo.confirmed, alt:photo.alt, people:photo.people,
+    }));
+    const result = await api('entries', {
+      method:'POST', headers:{'Content-Type':'application/json','X-SRCA-CSRF':csrf},
+      body:JSON.stringify({ ...entry.fields, entry:entry.entry, revision:entry.revision, base:entry.base, photos }),
+    });
+    await save({ owner, entry:entry.entry, revision:entry.revision,
+      status:result.state === 'conflict' ? 'conflict' : 'synced', date:entry.fields.date, type:entry.fields.type,
+      title:entry.title, savedAt:Date.now() });
+  }
+
+  async function runSync() {
+    const owner = await getDevice('owner');
+    if (!owner) return;
+    const waiting = (await entries(owner)).filter(item => item.status === 'queued');
+    if (!waiting.length) return;
+    const current = await api('session');
+    if (current.owner !== owner || (await getDevice('owner')) !== owner) {
+      throw Object.assign(new Error('Sign in as the staff member who recorded these entries.'), {status:401});
+    }
+    let changed = false;
+    for (const entry of waiting.sort((a,b) => a.savedAt-b.savedAt)) {
+      try { await transfer(owner,current.csrf,entry); changed = true; }
+      catch (error) {
+        if ([400,404].includes(error.status)) {
+          await save({ ...entry, status:'blocked', error:error.message });
+          changed = true;
+          continue;
+        }
+        if (error.status === 409) {
+          // If staged parts expired, replay from the retained files on the next run.
+          entry.photos.forEach(photo => { photo.next = 0; });
+          await save(entry);
+        }
+        throw error;
+      }
+    }
+    return changed;
+  }
+  function sync() {
+    return root.navigator?.locks ? root.navigator.locks.request('srca-field-sync', runSync) : runSync();
+  }
+  root.fieldStore = { getDevice, setDevice, entries, save, read, api, sync };
+})(globalThis);
+

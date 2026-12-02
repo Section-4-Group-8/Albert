@@ -1,0 +1,28 @@
+importScripts('/field/storage.js');
+const version = 'srca-field-shell-v1';
+const assets = ['/field/shell.html','/field/workspace.css','/field/workspace.js','/field/storage.js',
+  '/field/consent.js','/assets/icon-192.png'];
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(version).then(cache => cache.addAll(assets)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys
+    .filter(key => key.startsWith('srca-field-shell-') && key !== version).map(key => caches.delete(key))))
+    .then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (event.request.mode === 'navigate' && ['/field/','/field/new','/field/edit'].includes(url.pathname)) {
+    event.respondWith(caches.match('/field/shell.html').then(shell => shell || fetch(event.request)));
+  } else if (assets.includes(url.pathname)) {
+    event.respondWith(caches.match(url.pathname).then(asset => asset || fetch(event.request)));
+  }
+});
+self.addEventListener('sync', event => {
+  if (event.tag !== 'srca-field-entries') return;
+  event.waitUntil(fieldStore.sync().finally(async () => {
+    for (const client of await self.clients.matchAll({ type:'window' })) client.postMessage({ type:'field-sync-complete' });
+  }));
+});
+
