@@ -120,6 +120,7 @@ const from = `FROM public.inquiry i JOIN public.contact c USING(contact_id)
   CROSS JOIN LATERAL (
     SELECT max(d.day)::text AS due_on,
       r.status <> 'closed' AND (now() AT TIME ZONE 'Pacific/Guadalcanal')::date > max(d.day)
+      AND extract(isodow FROM (now() AT TIME ZONE 'Pacific/Guadalcanal')::date) < 6
       AND NOT replies.replied AS needs_response, replies.replied
     FROM (
       SELECT (i.submitted_at AT TIME ZONE 'Pacific/Guadalcanal')::date + day_offset AS day

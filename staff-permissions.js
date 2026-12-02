@@ -9,6 +9,7 @@ const permissions = Object.freeze({
   'visits.review': ['admin', 'editor'],
   'photos.withdraw': ['admin', 'editor'],
   'office.read': ['admin', 'editor', 'viewer'],
+  'inquiries.read': ['admin', 'editor'],
   'university.read': ['admin', 'editor', 'viewer'],
   // These actions approve budgets / record funding, so retain admin-only access.
   'university.manage': ['admin'],

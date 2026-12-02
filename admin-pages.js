@@ -2,6 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { json, urlencoded } = require('express');
 const { escapeHtml: h, httpError } = require('./site-data');
 const visits = require('./admin-visit-data');
+const inquiries = require('./admin-inquiries');
 const { checkCsrf, registerStaffAuth, staffAccess } = require('./project-auth');
 const { can, requirePermission, visitRecorder } = require('./staff-permissions');
 const invitations = require('./staff-invitations');
@@ -12,6 +13,7 @@ const portal = '/admin';
 const visitList = portal + '/visits';
 const newVisit = visitList + '/new';
 const kpis = portal + '/kpis';
+const followUp = portal + '/inquiries';
 const crm = portal + '/crm';
 const invite = portal + '/staff/invite';
 const canReview = staff => can(staff, 'visits.review');
@@ -31,6 +33,7 @@ function staffPage(layout, req, title, body, tab, assets = '') {
   const tabs = staff ? [
     [portal, 'Home'], [visitList, 'Visits'],
     ...(can(staff, 'office.read') ? [[kpis, 'KPIs']] : []),
+    ...(can(staff, 'inquiries.read') ? [[followUp, 'Inquiry follow-up']] : []),
     ...(can(staff, 'crm.manage') ? [[crm, 'CRM']] : []),
     ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
     ...(can(staff, 'staff.manage') ? [[invite, 'Invite user']] : []),
@@ -127,6 +130,19 @@ function metricFacts(visit) {
     ['People served', visit.people_served], ['Employees', visit.employees], ['Hours', visit.hours],
     ['Monthly revenue (SBD)', visit.monthly_revenue], ['Reporting month', visit.reporting_month?.slice(0,7)],
   ].filter(([, value]) => value != null);
+}
+
+function overdueInquiries(rows) {
+  if (!rows.length) return '<p>No inquiries are past the five-business-day response window.</p>';
+  return `<div class="staff-table" tabindex="0" role="region" aria-label="Inquiries awaiting a staff response">
+    <table><thead><tr><th scope="col">Contact</th><th scope="col">Type</th><th scope="col">Received</th>
+      <th scope="col">Response due</th><th scope="col">Assigned to</th></tr></thead><tbody>
+      ${rows.map(row => `<tr><td>${h(row.name)}<br><span>${h(row.email)}</span>${row.organization_name ? `<br>${h(row.organization_name)}` : ''}</td>
+        <td>${h(row.inquiry_type.replaceAll('_', ' '))}</td>
+        <td><time datetime="${h(row.received_on)}">${h(date(row.received_on))}</time></td>
+        <td><time datetime="${h(String(row.due_on).slice(0, 10))}">${h(date(String(row.due_on).slice(0, 10)))}</time></td>
+        <td>${h(row.owner_email || 'Unassigned')}</td></tr>`).join('')}
+    </tbody></table></div>`;
 }
 
 function signedEvidence(record) {
@@ -245,10 +261,20 @@ function registerAdminRoutes(app, layout) {
     </section>`));
   app.get(portal, staffAccess, async (req, res) => {
     const pending = (await visits.listVisits(ownOnly(req.staff), 'pending', null)).slice(0, 5);
+    const overdue = can(req.staff, 'inquiries.read')
+      ? await inquiries.listOverdue(req.staff.role === 'admin' ? null : req.staff.staff_id)
+      : [];
     send(req, res, 'Staff portal', `<div class="staff-heading"><h2>${ownOnly(req.staff) ? 'My pending visits' : 'Pending visits'}</h2>${createLink(req)}</div>
       <p><a href="${visitList}">View all ${ownOnly(req.staff) ? 'my ' : ''}visits</a></p>
       ${pending.length ? `<ul>${pending.map(row => `<li><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a> · ${h(date(row.observed_on))}</li>`).join('')}</ul>` : '<p>No visits are awaiting review.</p>'}
+      ${can(req.staff, 'inquiries.read') ? `<section class="staff-stack"><div class="staff-heading"><h2>Inquiries needing a response</h2><a href="${followUp}">View all overdue inquiries</a></div>
+        <p>Flagged when five full business days have passed without a staff reply.</p>${overdueInquiries(overdue.slice(0, 5))}</section>` : ''}
       ${can(req.staff, 'university.read') ? '<p><a href="/admin/university-projects">University projects</a></p>' : ''}`, portal);
+  });
+  app.get(followUp, staffAccess, requirePermission('inquiries.read'), async (req, res) => {
+    const rows = await inquiries.listOverdue(req.staff.role === 'admin' ? null : req.staff.staff_id);
+    send(req, res, 'Inquiry follow-up', `<p>These inquiries have passed five full business days in Solomon Islands time without a recorded staff reply. Acknowledgment emails do not count as a staff reply.</p>
+      ${overdueInquiries(rows)}<p><a href="${portal}">Back to staff portal</a></p>`, followUp);
   });
   app.get(invite, staffAccess, requirePermission('staff.manage'), (req, res) =>
     send(req, res, 'Invite user', invitationForm(req), invite));
