@@ -15,8 +15,8 @@ async function inquiryOptions() {
   return options;
 }
 
-function checkboxGroup(title, name, options) {
-  return `<fieldset><legend>${title} (choose at least one)</legend>${options.map(({ code, label }) =>
+function checkboxGroup(title, name, options, requiredMessage) {
+  return `<fieldset data-required-selection="${escapeHtml(requiredMessage)}"><legend>${title} (choose at least one)</legend>${options.map(({ code, label }) =>
     `<label><input type="checkbox" name="${name}" value="${escapeHtml(code)}"> ${escapeHtml(label)}</label>`).join('')}</fieldset>`;
 }
 
@@ -25,8 +25,9 @@ async function renderInquiry(template) {
   if (!pillars?.length || !support?.length) throw httpError(503, 'The inquiry form is temporarily unavailable.');
   const replacements = {
     submissionKey: randomUUID(),
-    inquiryPillars: checkboxGroup('Pillars of interest', 'pillars', pillars),
-    inquirySupport: checkboxGroup('Ways to support or work with SRCA', 'support', support),
+    inquiryPillars: checkboxGroup('Pillars of interest', 'pillars', pillars, 'Choose at least one pillar of interest.'),
+    inquirySupport: checkboxGroup('Ways to support or work with SRCA', 'support', support,
+      'Choose at least one way to support or work with SRCA.'),
     givingRange: ranges?.length ? `<div id="giving-range" hidden><label for="inquiry-giving">Estimated giving range (optional)</label>
       <select id="inquiry-giving" name="giving" disabled><option value="">Choose a range</option>
       ${ranges.map(({ code, label }) => `<option value="${escapeHtml(code)}">${escapeHtml(label)}</option>`).join('')}

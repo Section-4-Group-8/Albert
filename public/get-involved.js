@@ -1,32 +1,25 @@
 const inquiryForm = document.querySelector('#inquiry-form');
-const inquiryFields = document.querySelector('#inquiry-fields');
-const inquiryStatus = document.querySelector('#inquiry-status');
-const inquirySubmit = document.querySelector('#inquiry-submit');
-const requestedType = new URLSearchParams(window.location.search).get('type');
-const inquiryType = Object.hasOwn(window.srcaFields.choices.types, requestedType) ? requestedType : '';
-window.srcaFields.attach(inquiryFields, { inquiry_type: inquiryType });
-inquirySubmit.disabled = false;
+const inquiryType = inquiryForm.elements.type;
+const givingRange = inquiryForm.querySelector('#giving-range');
 
-inquiryForm.addEventListener('submit', async event => {
-  event.preventDefault();
-  inquirySubmit.disabled = true;
-  inquiryStatus.textContent = 'Sending your inquiry…';
-  try {
-    const body = window.srcaFields.read(inquiryForm);
-    const response = await fetch('/api/inquiries', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    });
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.error || 'The inquiry could not be sent. Please try again.');
-    }
-    inquiryForm.reset();
-    inquiryFields.dispatchEvent(new Event('input'));
-    inquiryStatus.textContent = 'Thank you. SRCA received your inquiry.';
-  } catch (error) {
-    inquiryStatus.textContent = error.message;
-  } finally {
-    inquirySubmit.disabled = false;
-  }
-});
+for (const group of inquiryForm.querySelectorAll('[data-required-selection]')) {
+  const boxes = Array.from(group.querySelectorAll('input[type="checkbox"]'));
+  const validate = () => {
+    const hasSelection = boxes.some(box => box.checked);
+    boxes[0].setCustomValidity(hasSelection ? '' : group.dataset.requiredSelection);
+  };
+  group.addEventListener('change', validate);
+  window.addEventListener('pageshow', validate);
+  validate();
+}
 
+if (givingRange) {
+  const updateGivingRange = () => {
+    const isDonor = inquiryType.value === 'donor';
+    givingRange.hidden = !isDonor;
+    inquiryForm.elements.giving.disabled = !isDonor;
+  };
+  inquiryType.addEventListener('change', updateGivingRange);
+  window.addEventListener('pageshow', updateGivingRange);
+  updateGivingRange();
+}

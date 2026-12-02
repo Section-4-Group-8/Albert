@@ -100,7 +100,7 @@ button { font: inherit; }
   text-decoration: none;
 }
 .nav-list a:hover, .nav-list a[aria-current] { text-decoration: underline; }
-.header-action { flex: 0 0 auto; min-width: 176px; white-space: nowrap; }
+.header-action { flex: 0 0 auto; justify-content: center; white-space: nowrap; }
 .menu-toggle {
   min-width: 64px;
   min-height: 44px;
