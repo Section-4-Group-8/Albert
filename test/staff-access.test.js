@@ -105,7 +105,6 @@ require('../staff-invitations').inviteStaff = async (body, staffId) => {
   return 'sent';
 };
 const { registerFieldApp } = require('../field-app');
-Object.assign(require('../admin-inquiries'), { async listOverdue() { return []; } });
 const { registerAdminRoutes } = require('../admin-pages');
 const { registerUniversityRoutes } = require('../university-pages');
 const app = express();
