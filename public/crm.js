@@ -224,7 +224,7 @@
     const owner = selectField('ownerId', 'Owner', staffNames(true, item.owner_id), item.owner_id, 'Unassigned');
     const meta = inquiryId ? `<p class="crm-meta">Received ${dateLabel(item.submitted_at)} · Response target ${dateLabel(item.due_on)}</p>` : '';
     showDialog(inquiryId ? 'Inquiry from ' + item.name : 'Add inquiry',
-      `${meta}<form id="crm-edit-inquiry"><div class="fields-grid">
+      `${meta}${inquiryId ? `<p><a href="/admin/inquiries/${esc(inquiryId)}/triage">AI classification and staff review</a></p>` : ''}<form id="crm-edit-inquiry"><div class="fields-grid">
         ${owner}${inquiryId ? selectField('status', 'Status', choices.status, item.status) : ''}</div>
         <div data-inquiry-fields class="field-stack"></div>
         ${inquiryId ? item.replied ? '<p class="crm-meta">Staff reply recorded.</p>' : '<label class="field-check"><input type="checkbox" name="responded">Record that staff replied</label>' : ''}

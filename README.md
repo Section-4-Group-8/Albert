@@ -226,3 +226,11 @@ The relevant slugs are `home`, `work`, `education`, `basic-human-needs`,
 Get involved uses the seeded pillar and support options, and displays optional
 donor giving ranges after approved active rows are loaded into `giving_range`.
 Inquiries are saved to RDS for follow-up.
+
+## AI inquiry classification
+
+Administrators can open an inquiry's **AI classification and staff review** link
+in CRM. It uses a staff-approved anonymized summary and records suggestions and
+human overrides without changing the original inquiry or sending email. Gemini
+calls are disabled until a server-side key and an approved budget are configured.
+See [classification setup, privacy, limits and evaluation](docs/ai-inquiry-classification.md).

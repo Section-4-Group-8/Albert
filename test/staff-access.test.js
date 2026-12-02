@@ -115,6 +115,14 @@ registerFieldApp(app, {
   layout: readFileSync(path.join(__dirname, '../views/layout.html'), 'utf8'),
 });
 registerCmsRoutes(app, readFileSync(path.join(__dirname, '../views/layout.html'), 'utf8'));
+const triage = require('../ai-triage');
+Object.assign(triage, {
+  async read() { calls.push(['triage-read']); return { inquiry:{inquiry_id:'8',message:'Fictional inquiry'},owners:[],runs:[],enabled:false }; },
+  async generate() { calls.push(['triage-generate']); },
+  async review() { calls.push(['triage-review']); },
+});
+require('../ai-triage-pages').registerAiTriage(app, readFileSync(path.join(__dirname, '../views/layout.html'), 'utf8'));
+
 registerUniversityRoutes(app, {
   readView: name => readFileSync(path.join(__dirname, '../views', name + '.html'), 'utf8'),
   renderPage: (_name, _title, _description, _assets, body) => body,
@@ -485,4 +493,27 @@ test('Field password, invitation setup, MFA and sign-out stay in Field', async t
   assert.equal(logout.status, 303);
   assert.equal(logout.headers.get('location'), '/field/login');
   assert.equal(sessions.has(saved[0]), false);
+});
+
+test('AI classification uses live role checks and CSRF; unauthorized requests never reach feature data', async()=>{
+  const path='/admin/inquiries/8/triage';
+  assert.equal((await request(path,null)).status,302);
+  assert.equal((await request(path,null,'POST')).status,401);
+  for(const role of ['editor','viewer','field_staff']) {
+    const who=actor(role);calls.length=0;
+    assert.equal((await request(path,who)).status,403);
+    assert.equal((await request(path,who,'POST',{csrf:'test-csrf'})).status,403);
+    assert.equal((await request(path+'/1/review',who,'POST',{csrf:'test-csrf'})).status,403);
+    assert(!calls.some(c=>c[0].startsWith('triage-')));
+  }
+  const who=actor('admin'); const page=await request(path,who);
+  assert.equal(page.status,200);assert.match(page.headers.get('cache-control'),/no-store/);
+  calls.length=0;
+  assert.equal((await request(path,who,'POST',{csrf:'wrong'})).status,403);
+  assert(!calls.some(c=>c[0]==='triage-generate'));
+  const csrf=sessions.get(who.sid).csrf;
+  assert.equal((await request(path,who,'POST',{csrf})).status,303);
+  assert(calls.some(c=>c[0]==='triage-generate'));
+  accounts.get(who.sub).role='viewer';
+  assert.equal((await request(path,who)).status,403);
 });
