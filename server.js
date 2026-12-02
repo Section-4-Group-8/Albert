@@ -4,6 +4,7 @@ const { existsSync, readFileSync } = require('node:fs');
 const { loadEnvFile } = require('node:process');
 const { getPool } = require('./db');
 const { startMail } = require('./crm/mail');
+const { startRateLimitCleanup } = require('./crm/rules');
 const getImpactLocations = require('./impact-locations');
 const { businesses, cards, renderProfile } = require('./business-profiles');
 const { renderInquiry, submitPublicInquiry } = require('./inquiries');
@@ -235,6 +236,7 @@ app.use((error, req, res, next) => {
 });
 
 if (require.main === module) {
+  startRateLimitCleanup(getPool);
   startMail(getPool, process.env);
   app.listen(port, () => console.log(`SRCA server listening on port ${port}`));
 }

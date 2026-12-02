@@ -256,3 +256,16 @@ Status: implemented and tested locally; **not deployed**. Before deployment, app
 the additive [reply migration](database/ai-replies.sql) after the existing triage
 migration. Replies share the existing Gemini key, feature flag, total allowance,
 and hourly request limit. See [reply workflow and handoff](docs/ai-draft-replies.md).
+
+## Public inquiry spam and duplicate protection
+
+Status: implemented and tested locally; **not deployed**. Before releasing this
+code, apply database/inquiry-submission-protection.sql after site-integration.sql
+and admin-crm.sql. It adds submission receipts without changing existing records.
+
+Get Involved and university inquiries use hidden bot traps, origin checks,
+20 valid submissions/hour/IP and 5/hour/email independently of notification
+email settings. Retries of an accepted form do not create a second inquiry.
+Identical requests from new forms are matched for ten minutes. New follow-up
+messages remain separate inquiries, sharing one contact by normalized email.
+See [behavior, limits, testing and release handoff](docs/inquiry-submission-protection.md).

@@ -1,4 +1,4 @@
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const { getPool } = require('./db');
 const crm = require('./crm/inquiries');
 const { rateLimit } = require('./crm/rules');
@@ -94,10 +94,12 @@ async function submitPublicInquiry(req, options) {
   if (req.get('Sec-Fetch-Site') === 'cross-site' || (origin && origin !== expected)) {
     throw httpError(403, 'Submit the inquiry from the SRCA website.');
   }
-  if (!req.body?.website) await saveInquiry(req.body ?? {}, req.ip, options);
+  await saveInquiry(req.body ?? {}, req.ip, options);
 }
 
 async function saveInquiry(body, ip, { universityProject = false } = {}) {
+  // A filled hidden field is accepted quietly without storing or emailing it.
+  if (body.website) return;
   const name = input(body.name, 'name', 120);
   const email = input(body.email, 'email address', 254);
   const phone = input(body.phone, 'phone number', 40, false);
@@ -107,7 +109,7 @@ async function saveInquiry(body, ip, { universityProject = false } = {}) {
   const message = input(body.message, 'message', universityProject ? 3000 : 2000);
   const country = input(body.country, 'two-letter country code', 2).toUpperCase();
   const type = universityProject ? 'university' : body.type;
-  const submission = body.submission;
+  const submission = typeof body.submission === 'string' ? body.submission.toLowerCase() : body.submission;
   if (!['donor', 'university', 'business'].includes(type)) throw httpError(400, 'Choose an inquiry type.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw httpError(400, 'Enter a valid email address.');
   if (!/^[A-Z]{2}$/.test(country) || body.consent !== 'yes') {
@@ -120,12 +122,42 @@ async function saveInquiry(body, ip, { universityProject = false } = {}) {
   const support = universityProject ? ['student_projects'] : checkboxes(body.support, 'support type');
   const giving = type === 'donor' ? input(body.giving, 'giving range', 80, false) : null;
 
+  const sourcePath = universityProject ? universityInquiryPath : '/get-involved';
+  // Hash only canonical, validated fields. Do not log the fingerprint or payload.
+  const requestHash = createHash('sha256').update(JSON.stringify({
+    sourcePath, name, email: email.toLowerCase(), phone, organization, program,
+    opportunityId, message: message.replace(/\r\n?/g, '\n'), country, type, pillars: [...pillars].sort(),
+    support: [...support].sort(), giving,
+  })).digest('hex');
   await transaction(async client => {
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 1))', [submission]);
-    if ((await client.query('SELECT 1 FROM inquiry WHERE submission_key = $1', [submission])).rowCount) return;
-    if (universityProject || process.env.CRM_MAIL_FROM) {
-      await rateLimit(client, 'intake-ip', ip || 'unknown', 20, 60);
-      await rateLimit(client, 'intake-email', email.toLowerCase(), 5, 60);
+    const receipt = (await client.query(
+      'SELECT request_hash FROM public.inquiry_submission WHERE submission_key=$1', [submission]
+    )).rows[0];
+    if (receipt) {
+      if (receipt.request_hash !== requestHash) throw httpError(409, 'This form was already submitted with different details. Reload the form to send a new inquiry.');
+      return;
+    }
+    // Preserve safe retries of forms accepted before submission receipts existed.
+    const legacy = (await client.query(
+      'SELECT c.email_normalized,i.source_path,i.message FROM public.inquiry i JOIN public.contact c USING(contact_id) WHERE i.submission_key=$1', [submission]
+    )).rows[0];
+    if (legacy) {
+      if (legacy.email_normalized !== email.toLowerCase() || legacy.source_path !== sourcePath || legacy.message.replace(/\r\n?/g, '\n') !== message.replace(/\r\n?/g, '\n')) {
+        throw httpError(409, 'This form was already submitted. Reload the form to send a new inquiry.');
+      }
+      return;
+    }
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 3))', [requestHash]);
+    // Keep intake protection active independently of notification delivery.
+    await rateLimit(client, 'intake-ip', ip || 'unknown', 20, 60);
+    await rateLimit(client, 'intake-email', email.toLowerCase(), 5, 60);
+    const duplicate = (await client.query(
+      "SELECT i.inquiry_id FROM public.inquiry_submission s JOIN public.inquiry i USING(inquiry_id) WHERE s.request_hash=$1 AND i.submitted_at > now()-interval '10 minutes' AND i.crm_archived_at IS NULL ORDER BY i.submitted_at DESC,i.inquiry_id DESC LIMIT 1", [requestHash]
+    )).rows[0];
+    if (duplicate) {
+      await client.query('INSERT INTO public.inquiry_submission(submission_key,request_hash,inquiry_id) VALUES($1,$2,$3)', [submission,requestHash,duplicate.inquiry_id]);
+      return;
     }
     const selected = await client.query(`
       SELECT (SELECT count(*) FROM pillar WHERE pillar_code = ANY($1::text[]))::int AS pillars,
@@ -163,6 +195,7 @@ async function saveInquiry(body, ip, { universityProject = false } = {}) {
       `, [contactId, crmId, type, country, giving, type === 'university' ? organization : null, message, submission]);
     await client.query('INSERT INTO inquiry_pillar SELECT $1, unnest($2::text[])', [inquiryId, pillars]);
     await client.query('INSERT INTO inquiry_support SELECT $1, unnest($2::text[])', [inquiryId, support]);
+    await client.query('INSERT INTO public.inquiry_submission(submission_key,request_hash,inquiry_id) VALUES($1,$2,$3)', [submission,requestHash,inquiryId]);
     if (universityProject) {
       const { rows: labels } = await client.query(
         'SELECT label FROM pillar WHERE pillar_code=ANY($1::text[]) ORDER BY label', [pillars]

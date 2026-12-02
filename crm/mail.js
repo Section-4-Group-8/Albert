@@ -78,10 +78,6 @@ function startMail(getPool, env) {
       busy = false;
     }
   }
-  setInterval(() => {
-    Promise.resolve().then(() => getPool().query('DELETE FROM public.crm_request_limit WHERE expires_at < now()'))
-      .catch(error => console.error('CRM rate limit cleanup failed:', error.code || error.name));
-  }, 3600000).unref();
   setInterval(processQueue, 30000).unref();
   void processQueue();
 }

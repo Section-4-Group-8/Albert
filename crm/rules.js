@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { httpError } = require('../request-errors');
+const { httpError, logServerError } = require('../request-errors');
 
 const types = ['donor', 'funder', 'university', 'business', 'volunteer_mentor', 'other'];
 const pillars = ['education', 'basic_human_needs', 'job_creation'];
@@ -129,6 +129,15 @@ async function rateLimit(pool, namespace, value, cap, minutes) {
   }
 }
 
+function startRateLimitCleanup(getPool) {
+  const timer = setInterval(() => {
+    Promise.resolve().then(() => getPool().query('DELETE FROM public.crm_request_limit WHERE expires_at < now()'))
+      .catch(error => logServerError(error, 'Intake rate limit cleanup failed:'));
+  }, 3600000);
+  timer.unref();
+  return timer;
+}
+
 function webp(value) {
   if (typeof value !== 'string' || value.length > 2796204 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) {
     fail(400, 'Choose a supported photo smaller than 2 MB after resizing.');
@@ -154,5 +163,5 @@ function webp(value) {
 }
 
 module.exports = { types, pillars, supports, statuses, reviewStatuses, fail, text, email, choice,
-  selections, id, uuid, date, coordinate, inquiry, transaction, rateLimit, webp };
+  selections, id, uuid, date, coordinate, inquiry, transaction, rateLimit, startRateLimitCleanup, webp };
 
