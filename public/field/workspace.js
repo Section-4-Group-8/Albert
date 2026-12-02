@@ -228,6 +228,13 @@
         preview.src = URL.createObjectURL(photo.blob);
         photoUrls.push(preview.src);
         preview.alt = 'Attached photo preview';
+        const photoName = html('label','Photo name (required)');
+        const name = document.createElement('input');
+        name.maxLength = 120;
+        name.required = true;
+        name.value = photo.name ?? ('Photo-' + photo.id + '.jpg');
+        name.addEventListener('input',() => { photo.name = name.value; void persist().catch(()=>{}); });
+        photoName.append(name);
         const description = html('label','Photo description');
         const alt = document.createElement('input');
         alt.maxLength = 250;
@@ -252,7 +259,7 @@
           void persist().catch(()=>{});
         });
         label.append(people);
-        item.append(preview,description,label);
+        item.append(preview,photoName,description,label);
         if (photo.identifiable === true) {
           for (const [index,person] of photo.people.entries()) {
             const row = html('div',null,'row between');
@@ -432,7 +439,7 @@
     saveStatus('Preparing photo…');
     try {
       const blob = await compressedPhoto(file);
-      current.photos.push({ id:uniqueId(),blob,alt:'',identifiable:null,confirmed:false,people:[],next:0 });
+      current.photos.push({ id:uniqueId(),blob,name:file.name.slice(0,120),alt:'',identifiable:null,confirmed:false,people:[],next:0 });
       await persist();
     } catch (error) { saveStatus(error.message || 'This photo could not be loaded.'); }
     finally { previewBusy=false; renderPhotos(); }
@@ -463,6 +470,11 @@
     if (!current.fields.pillars.length) { saveStatus('Choose at least one pillar.'); return; }
     if (current.fields.type === 'business_metrics' && !['employees','hours','revenue'].some(key => current.fields[key])) {
       saveStatus('Enter at least one business metric.'); return;
+    }
+    const names = current.photos.filter(photo => !photo.reuse)
+      .map(photo => (photo.name ?? ('Photo-' + photo.id + '.jpg')).normalize('NFC').trim().toLowerCase());
+    if (names.some(name => !name) || new Set(names).size !== names.length) {
+      saveStatus('Give each photo a different name before submitting.'); return;
     }
     if (current.photos.some(photo => !photo.reuse && (!photo.alt.trim() || !photo.confirmed ||
       (photo.identifiable && !photo.people.length)))) {

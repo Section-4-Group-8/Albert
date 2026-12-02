@@ -2,6 +2,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { getPool } = require('./db');
 const { input, recordId, transaction, httpError } = require('./site-data');
 const { isVisitId, validVisitJpeg, visitOptions } = require('./admin-visit-data');
+const { photoName, insertVisitPhoto } = require('./visit-photo-data');
 const terms = require('./public/field/consent');
 
 const types = ['visit', 'people_served', 'business_metrics'];
@@ -96,7 +97,8 @@ function photo(value) {
       value.identifiable !== (value.people.length > 0)) {
     throw httpError(400, 'Confirm who is visible in the photo and record all required consent forms.');
   }
-  return { id, parts: count, alt: input(value.alt, 'photo description', 250), people: value.people.map(consent) };
+  return { id, parts: count, alt: input(value.alt, 'photo description', 250), people: value.people.map(consent),
+    name: photoName(value.name) };
 }
 function readEntry(body) {
   if (!body || !types.includes(body.type)) throw httpError(400, 'Choose an entry type.');
@@ -168,7 +170,7 @@ async function addPhoto(db, actor, entry, photo) {
       [id,entry.revision,'visit-photo/'+id,source.alt_text,source.identifiable_people_present,
         source.consent_review_complete,source.original_photo_id || photo.reuse]
     );
-    await db.query('INSERT INTO visit_photo VALUES ($1,$2)',[id,source.jpeg]);
+    await db.query('INSERT INTO visit_photo (item_id, jpeg) VALUES ($1,$2)',[id,source.jpeg]);
     await db.query(
       `INSERT INTO item_consent (item_id,subject_id,consent_giver_name,consent_giver_role,granted_at,
         withdrawn_at,field_signature,consent_statement)
@@ -192,7 +194,7 @@ async function addPhoto(db, actor, entry, photo) {
       identifiable_people_present,consent_review_complete,original_photo_id) VALUES ($1,$2,'photo',$3,$4,$5,true,$1)`,
     [id,entry.revision,'visit-photo/'+id,photo.alt,photo.people.length > 0]
   );
-  await db.query('INSERT INTO visit_photo VALUES ($1,$2)',[id,jpeg]);
+  await insertVisitPhoto(db, id, jpeg, photo.name ?? `Photo-${id}.jpg`);
   for (const person of photo.people) {
     const { rows: [subject] } = await db.query(
       'INSERT INTO consent_subject (private_name,requires_guardian) VALUES ($1,$2) RETURNING subject_id',

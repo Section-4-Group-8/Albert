@@ -34,6 +34,12 @@
 .crm-table th { color: #3f5868; background: #f5f5ef; font-size: .82rem; letter-spacing: .015em; white-space: nowrap; }
 .crm-table :is(th,td) { padding: .65rem .6rem; border-bottom: 1px solid #e8e7de; vertical-align: middle; }
 .crm-table td { overflow-wrap: anywhere; }
+.crm-table button[data-command="edit-inquiry"] {
+  inline-size: max-content;
+  justify-self: start;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 .crm-table tbody tr:hover { background: #faf9f5; }
 .crm-name { font-weight: 700; }
 .crm-meta { font-size: .88rem; }

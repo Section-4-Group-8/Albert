@@ -1,5 +1,6 @@
 const { getPool } = require('./db');
 const { randomUUID } = require('node:crypto');
+const { photoName, insertVisitPhoto } = require('./visit-photo-data');
 const { httpError, input, recordId, transaction } = require('./site-data');
 
 const visitStatuses = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' };
@@ -200,7 +201,7 @@ function parsePhotos(raw) {
       }
       return { subject, giver, minor: person.minor, role: person.role, time };
     });
-    return { jpeg, alt, people };
+    return { jpeg, alt, people, name: photoName(photo.name) };
   });
 }
 
@@ -212,7 +213,7 @@ async function savePhotos(client, revisionId, photos) {
           alt_text, identifiable_people_present, consent_review_complete)
       VALUES ($1, $2, 'photo', $3, $4, $5, true)
     `, [id, revisionId, 'visit-photo/' + id, photo.alt, photo.people.length > 0]);
-    await client.query('INSERT INTO visit_photo (item_id, jpeg) VALUES ($1, $2)', [id, photo.jpeg]);
+    await insertVisitPhoto(client, id, photo.jpeg, photo.name ?? `Photo-${id}.jpg`);
     for (const person of photo.people) {
       const { rows: [subject] } = await client.query(`
         INSERT INTO consent_subject (private_name, requires_guardian) VALUES ($1, $2) RETURNING subject_id

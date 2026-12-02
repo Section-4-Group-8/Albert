@@ -76,11 +76,34 @@ function addPerson(container) {
   return group;
 }
 
+function photoNameField(name) {
+  const label = document.createElement('label');
+  label.className = 'staff-field';
+  label.textContent = 'Photo name (required)';
+  const field = document.createElement('input');
+  field.dataset.photoName = '';
+  field.maxLength = 120;
+  field.required = true;
+  field.value = name.slice(0, 120);
+  label.append(field);
+  return label;
+}
+
+window.restoreVisitPhotos = (raw, entryId) => {
+  photoInput.value = '';
+  photoInput.setCustomValidity('');
+  photoData.value = raw;
+  const photos = raw ? JSON.parse(raw) : [];
+  photoDetails.replaceChildren(...photos.map((photo, index) =>
+    photoNameField(photo.name ?? `Photo-${entryId}-${index + 1}.jpg`)));
+  clearPhotos.hidden = !photos.length;
+  showPhotoStatus(photos.length ? 'Photos are attached. You can rename them before resubmitting.' : '');
+};
+
 function photoFields(file, index) {
   const group = document.createElement('fieldset');
   group.className = 'staff-panel staff-stack';
   group.innerHTML = `<legend>Photo ${index + 1}</legend>
-    <p data-filename></p>
     <label class="staff-field">Description for the public site (leave out names)<input data-alt maxlength="250" required></label>
     <label class="staff-field">Does this photo show identifiable people?
       <select data-identifiable required>
@@ -91,7 +114,7 @@ function photoFields(file, index) {
     </div>
     <label class="staff-check"><input type="checkbox" data-confirmed required>
       I confirm that every identifiable person shown has consent for SRCA to publish this photo, or that no one is identifiable.</label>`;
-  group.querySelector('[data-filename]').textContent = file.name;
+  group.querySelector('legend').after(photoNameField(file.name));
   const people = group.querySelector('[data-people]');
   const list = group.querySelector('[data-people-list]');
   const identifiable = group.querySelector('[data-identifiable]');
@@ -108,6 +131,7 @@ function photoFields(file, index) {
 }
 
 photoInput.addEventListener('change', () => {
+  photoData.value = '';
   photoDetails.replaceChildren();
   showPhotoStatus('');
   const files = Array.from(photoInput.files);
@@ -191,6 +215,11 @@ visitForm.addEventListener('submit', async event => {
   const submit = visitForm.querySelector('button[type="submit"]');
   const error = document.getElementById('visit-submit-error');
   if (submit.disabled) return;
+  const names = Array.from(photoDetails.querySelectorAll('[data-photo-name]'), field => field.value.normalize('NFC').trim());
+  if (names.some(name => !name) || new Set(names.map(name => name.toLowerCase())).size !== names.length) {
+    showPhotoStatus('Give each photo a different name before submitting.');
+    return;
+  }
   submit.disabled = true;
   photoInput.disabled = true;
   clearPhotos.disabled = true;
@@ -212,11 +241,13 @@ visitForm.addEventListener('submit', async event => {
           };
         });
         photos.push({
-          jpeg: await compressedJpeg(file), people, alt: value('alt'),
+          jpeg: await compressedJpeg(file), people, alt: value('alt'), name: names[index],
           identifiable: value('identifiable') === 'yes', confirmed: fields.querySelector('[data-confirmed]').checked,
         });
       }
       photoData.value = JSON.stringify(photos);
+    } else if (photoData.value) {
+      photoData.value = JSON.stringify(JSON.parse(photoData.value).map((photo, index) => ({ ...photo, name: names[index] })));
     }
     await window.queueVisitFromForm();
   } catch (cause) {

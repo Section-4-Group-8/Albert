@@ -27,7 +27,7 @@ properties are not trusted.
 | `POST /admin/visits/:id/review` | Yes | Yes | Denied | Denied |
 | `POST /admin/visits/:id/photos/:photo/withdraw` | Yes | Yes | Denied | Denied |
 | `/admin/kpis` | Yes | Yes | Read only | Denied |
-| `/admin/inquiries` follow-up queue | All overdue inquiries | Assigned overdue inquiries only | Denied | Denied |
+| `/admin` overdue inquiries | Up to 100 overdue inquiries | Up to 100 assigned overdue inquiries | Denied | Denied |
 | `/admin/crm` and CRM CSV export | Yes | Denied | Denied | Denied |
 | `/admin/university-projects` and application details | Read | Read | Read | Denied |
 | University review / budget decision / report acceptance / funding record | Yes | Denied | Denied | Denied |
@@ -58,9 +58,9 @@ fails closed instead of becoming an unrestricted SQL filter.
 - The CRM uses the existing staff session and active `public` database schema.
   `crm.manage` gates the tab and API, and `crm.export` gates CSV downloads.
   See [CRM setup](../CRM-setup.md) for the database migration.
-- The separate `/admin/inquiries` queue flags open inquiries after five complete
-  weekdays in Solomon Islands time without a recorded staff reply. Admins see
-  all overdue inquiries; editors see only inquiries assigned to them. Apply
+- The staff home page lists open inquiries after five complete weekdays in
+  Solomon Islands time without a recorded staff reply. Editors see only inquiries
+  assigned to them. Apply
   [admin-inquiry-followup.sql](../database/admin-inquiry-followup.sql) as the
   database owner to grant the restricted app role read access to reply records.
 - MFA must be required and tested in the staff Cognito pool. No pool settings,

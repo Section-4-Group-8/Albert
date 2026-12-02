@@ -230,13 +230,7 @@
     }
     const selected = new Set(payload.pillars || []);
     for (const field of form.querySelectorAll('[name="pillars"]')) field.checked = selected.has(field.value);
-    document.getElementById('visit-photo-data').value = payload.photos || '';
-    const clear = document.getElementById('visit-photos-clear');
-    clear.hidden = !payload.photos;
-    document.getElementById('visit-photo-status').textContent = payload.photos
-      ? 'Previously compressed photos are attached to this saved visit. Use “Remove selected photos” to remove them before resubmitting.'
-      : '';
-    document.getElementById('visit-photo-status').hidden = !payload.photos;
+    window.restoreVisitPhotos(payload.photos || '', item.entryId);
     form.scrollIntoView({ behavior: 'smooth', block: 'start' });
     form.elements.namedItem('initiative_id').focus();
   }

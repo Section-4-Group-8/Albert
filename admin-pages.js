@@ -13,7 +13,6 @@ const portal = '/admin';
 const visitList = portal + '/visits';
 const newVisit = visitList + '/new';
 const kpis = portal + '/kpis';
-const followUp = portal + '/inquiries';
 const crm = portal + '/crm';
 const invite = portal + '/staff/invite';
 const canReview = staff => can(staff, 'visits.review');
@@ -33,7 +32,6 @@ function staffPage(layout, req, title, body, tab, assets = '') {
   const tabs = staff ? [
     [portal, 'Home'], [visitList, 'Visits'],
     ...(can(staff, 'office.read') ? [[kpis, 'KPIs']] : []),
-    ...(can(staff, 'inquiries.read') ? [[followUp, 'Inquiry follow-up']] : []),
     ...(can(staff, 'crm.manage') ? [[crm, 'CRM']] : []),
     ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
     ...(can(staff, 'staff.manage') ? [[invite, 'Invite user']] : []),
@@ -281,7 +279,7 @@ function registerAdminRoutes(app, layout) {
     if (showInquiries) {
       try {
         const rows = await inquiries.listOverdue(req.staff.role === 'admin' ? null : req.staff.staff_id);
-        overdue = overdueInquiries(rows.slice(0, 5));
+        overdue = overdueInquiries(rows);
       } catch (error) {
         logServerError(error, 'Staff dashboard inquiry summary failed:');
         overdue = '<p>The overdue inquiry summary is temporarily unavailable.</p>';
@@ -290,15 +288,11 @@ function registerAdminRoutes(app, layout) {
     send(req, res, 'Staff portal', `<div class="staff-heading"><h2>${ownOnly(req.staff) ? 'My pending visits' : 'Pending visits'}</h2>${createLink(req)}</div>
       <p><a href="${visitList}?status=pending">View all ${ownOnly(req.staff) ? 'my ' : ''}pending visits</a></p>
       ${pending.length ? visitTable(pending, 'Pending visits') : '<p>No visits are awaiting review.</p>'}
-      ${showInquiries ? `<section class="staff-stack"><div class="staff-heading"><h2>Inquiries needing a response</h2><a href="${followUp}">View all overdue inquiries</a></div>
+      ${showInquiries ? `<section class="staff-stack"><h2>Inquiries needing a response</h2>
         <p>Flagged when five full business days have passed without a staff reply.</p>${overdue}</section>` : ''}
       ${can(req.staff, 'university.read') ? '<p><a href="/admin/university-projects">University projects</a></p>' : ''}`, portal);
   });
-  app.get(followUp, staffAccess, requirePermission('inquiries.read'), async (req, res) => {
-    const rows = await inquiries.listOverdue(req.staff.role === 'admin' ? null : req.staff.staff_id);
-    send(req, res, 'Inquiry follow-up', `<p>These inquiries have passed five full business days in Solomon Islands time without a recorded staff reply. Acknowledgment emails do not count as a staff reply.</p>
-      ${overdueInquiries(rows)}<p><a href="${portal}">Back to staff portal</a></p>`, followUp);
-  });
+  app.get(portal + '/inquiries', (_req, res) => res.redirect(portal));
   app.get(invite, staffAccess, requirePermission('staff.manage'), (req, res) =>
     send(req, res, 'Invite user', invitationForm(req), invite));
   app.post(invite, staffAccess, requirePermission('staff.manage'), checkCsrf, async (req, res) => {

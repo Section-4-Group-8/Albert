@@ -20,7 +20,7 @@ function assetIds(value) {
   if (value == null) return [];
   const ids = [value].flat();
   if (ids.length > 20 || ids.some(x => typeof x !== 'string' || !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(x))) {
-    throw httpError(400, 'Choose up to 20 reviewed media items.');
+    throw httpError(400, 'Choose up to 20 approved media items.');
   }
   return [...new Set(ids.map(x => x.toLowerCase()))];
 }
@@ -124,10 +124,15 @@ async function previewChanges(page, changes) {
 }
 
 async function mediaLibrary(selectedIds) {
-  return (await getPool().query(`SELECT item_id, item_type, alt_text, story_text,
-    publication_item_is_clear(item_id) AS cleared FROM publication_item
-    WHERE item_id = ANY($1::uuid[]) OR publication_item_is_clear(item_id)
-    ORDER BY (item_id = ANY($1::uuid[])) DESC, item_id LIMIT 200`, [selectedIds])).rows;
+  return (await getPool().query(`SELECT p.item_id, p.item_type, p.alt_text, p.story_text, p.storage_key,
+    publication_item_is_clear(p.item_id) AS cleared, original.photo_name,
+    encode(sha256(live.jpeg), 'hex') AS photo_hash, live.item_id IS NOT NULL AS public_photo
+    FROM publication_item p
+    LEFT JOIN public_visit_photo live ON live.item_id = p.item_id
+    LEFT JOIN visit_photo original ON original.item_id = COALESCE((to_jsonb(p)->>'original_photo_id')::uuid, p.item_id)
+    WHERE p.item_id = ANY($1::uuid[]) OR (publication_item_is_clear(p.item_id)
+      AND (p.item_type <> 'photo' OR p.storage_key NOT LIKE 'visit-photo/%' OR live.item_id IS NOT NULL))
+    ORDER BY (p.item_id = ANY($1::uuid[])) DESC, p.item_id LIMIT 200`, [selectedIds])).rows;
 }
 function unchanged(history, expectedLatest, expectedPublished = null) {
   if ((history[0]?.version_id || '0') !== token(expectedLatest)
@@ -152,7 +157,7 @@ async function createDraft(client, { page, section }, body, staffId, restoreId, 
   if (restoreId && !source) throw httpError(404, 'Content version not found.');
   const content = source ? source.content : contentFrom(body, section);
   const ids = source ? (await attached(client, source.version_id)).map(a => a.item_id) : assetIds(body.assets);
-  if (!content.trim() && !ids.length) throw httpError(400, 'Enter section content or choose reviewed media.');
+  if (!content.trim() && !ids.length) throw httpError(400, 'Enter section content or choose approved media.');
   if (section.type === 'contact' && ids.length) throw httpError(400, 'Shared contact details do not use media attachments.');
   if (ids.length) {
     const result = await client.query('SELECT item_id, item_type FROM publication_item WHERE item_id = ANY($1::uuid[])', [ids]);

@@ -8,9 +8,10 @@ const { escapeHtml: h } = require('./site-data');
 const { httpError, logServerError, responseError } = require('./request-errors');
 const { parseContact } = require('./contact-content');
 const data = require('./cms-data');
+const { assets: mediaAssets, mediaOptions } = require('./cms-media');
 
 const root = '/admin/content';
-const assets = '<link rel="stylesheet" href="/cms-workspace.css"><script defer src="/cms-workspace.js"></script>';
+const assets = mediaAssets + '<link rel="stylesheet" href="/cms-workspace.css"><script defer src="/cms-workspace.js"></script>';
 const date = new Intl.DateTimeFormat('en-SB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Pacific/Guadalcanal' });
 const contactFields = [
   ['email', 'Email'], ['phones', 'Phone numbers (one per line)'],
@@ -21,7 +22,6 @@ const titleCase = title => title.charAt(0).toUpperCase() + title.slice(1);
 const sectionTitle = section => ({ intro: 'Introduction', 'public-contact': 'Shared contact details' })[section.key]
   || titleCase(section.title);
 const versionName = version => version ? 'Version ' + version.version_number + ' · ' + version.status : 'Original copy';
-const mediaName = asset => asset.alt_text || (asset.story_text || '').slice(0, 100) || asset.item_id;
 const workspaceUrl = slug => root + '?page=' + encodeURIComponent(slug);
 const endpoint = slug => root + '/page/' + encodeURIComponent(slug);
 
@@ -43,21 +43,14 @@ function fields(model, library) {
         ? `<input id="${id}-${key}" type="email" name="${key}" maxlength="254" value="${h(values[key])}" required>`
         : `<textarea id="${id}-${key}" name="${key}" rows="3" maxlength="2600" required>${h(values[key])}</textarea>`}
     </label>`).join('');
-  const attachedIds = new Set(attached.map(item => item.item_id));
-  const options = library.filter(item => section.type !== 'gallery' || item.item_type === 'photo');
+  const media = mediaOptions(library, attached.map(item => item.item_id), section.type === 'gallery');
   return `${section.type === 'gallery' ? '' : `<div class="cms-field"><label for="${id}-copy">Section text</label>
     <textarea id="${id}-copy" name="content" rows="9" maxlength="20000" aria-describedby="${id}-help">${h(values.content)}</textarea>
     <small id="${id}-help">Separate paragraphs with a blank line.</small>
   </div>`}
-  <details class="cms-media"><summary>Reviewed media <span data-selected-media>${attached.length} selected</span></summary>
-    ${section.media ? '<p>Choose reviewed media to replace photos included in the template when you edit this section.</p>' : ''}
-    <fieldset data-media-options aria-label="Reviewed media">
-      ${options.map(item => `<label class="cms-media-option">
-        <input type="checkbox" name="assets" value="${h(item.item_id)}"${attachedIds.has(item.item_id) ? ' checked' : ''}>
-        <span>${h(mediaName(item))} <small>${h(item.item_type)}${item.cleared ? '' : ' · consent missing or withdrawn'}</small></span>
-      </label>`).join('')}
-      <p data-no-media ${options.length ? 'hidden' : ''}>No reviewed media is available yet.</p>
-    </fieldset>
+  <details class="cms-media"><summary>Approved media <span data-selected-media>${media.checkedCount} selected</span></summary>
+    ${section.media ? '<p>Choose approved media to replace photos included in the template when you edit this section.</p>' : ''}
+    <fieldset data-media-options aria-label="Approved media">${media.html}</fieldset>
   </details>`;
 }
 
@@ -215,9 +208,11 @@ function registerCmsWorkspace(app, layout, renderPreview) {
   });
   api.get('/versions/:key/:version', edit, async (req, res) => {
     const model = await data.readSection(req.params.slug, req.params.key, req.params.version);
+    const selected = model.assets.map(item => item.item_id);
+    const library = model.section.type === 'contact' ? [] : await data.mediaLibrary(selected);
     res.json({
       fields: fieldValues(model.section, model.selected.content),
-      media: model.assets.map(item => ({ id: item.item_id, label: mediaName(item), kind: item.item_type, cleared: item.cleared })),
+      media: mediaOptions(library, selected, model.section.type === 'gallery').html,
     });
   });
   api.use((error, req, res, next) => {

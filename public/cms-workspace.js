@@ -133,22 +133,7 @@
   function restoreMedia(panel, media) {
     const fieldset = panel.querySelector('[data-media-options]');
     if (!fieldset) return;
-    const inputs = [...fieldset.querySelectorAll('input[name="assets"]')];
-    const ids = new Set(media.map(item => item.id));
-    for (const input of inputs) input.checked = ids.has(input.value);
-    for (const item of media) {
-      if (inputs.some(input => input.value === item.id)) continue;
-      const label = document.createElement('label');
-      label.className = 'cms-media-option';
-      const input = document.createElement('input');
-      input.type = 'checkbox';
-      input.name = 'assets';
-      input.value = item.id;
-      input.checked = true;
-      label.append(input, document.createTextNode(item.label + ' · ' + item.kind + (item.cleared ? '' : ' · consent missing or withdrawn')));
-      fieldset.append(label);
-    }
-    if (media.length) fieldset.querySelector('[data-no-media]').hidden = true;
+    fieldset.innerHTML = media;
     countMedia(panel);
   }
   async function loadVersion(button) {
