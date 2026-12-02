@@ -28,7 +28,7 @@ properties are not trusted.
 | `POST /admin/visits/:id/photos/:photo/withdraw` | Yes | Yes | Denied | Denied |
 | `/admin/kpis` | Yes | Yes | Read only | Denied |
 | `/admin` overdue inquiries | Up to 100 overdue inquiries | Up to 100 assigned overdue inquiries | Denied | Denied |
-| `/admin/crm` and CRM CSV export | Yes | Denied | Denied | Denied |
+| `/admin/crm` and CRM CSV export (including overdue status filter) | Yes | Denied | Denied | Denied |
 | `/admin/university-projects` and application details | Read | Read | Read | Denied |
 | University review / budget decision / report acceptance / funding record | Yes | Denied | Denied | Denied |
 

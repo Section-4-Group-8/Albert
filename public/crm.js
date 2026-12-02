@@ -79,11 +79,14 @@
     const requested = location.hash.slice(1);
     const next = Object.hasOwn(sections, requested) ? requested : 'inquiries';
     if (next === section) return;
-    const initialType = !section && next === 'inquiries' ? new URLSearchParams(location.search).get('type') : null;
+    const initialQuery = !section && next === 'inquiries' ? new URLSearchParams(location.search) : new URLSearchParams();
+    const initialType = initialQuery.get('type');
+    const initialStatus = initialQuery.get('status');
     section = next;
     page = 1;
     query = new URLSearchParams();
     if (Object.hasOwn(choices.types, initialType)) query.set('type', initialType);
+    if (Object.hasOwn({ ...choices.status, overdue: 'Response overdue' }, initialStatus)) query.set('status', initialStatus);
     setNotice('');
     for (const link of node('tabs').children) {
       if (link.dataset.tab === section) link.setAttribute('aria-current', 'page');
@@ -103,14 +106,14 @@
     const inquiry = section === 'inquiries';
     const fields = [
       ...(inquiry ? [selectField('type', 'Type', choices.types, query.get('type'), 'All types')] : []),
-      selectField('status', 'Status', inquiry ? choices.status : choices.review, '', 'All statuses'),
+      selectField('status', 'Status', inquiry ? { ...choices.status, overdue: 'Response overdue' } : choices.review,
+        query.get('status'), 'All statuses'),
       selectField('pillar', 'Pillar', choices.pillars, '', 'All pillars'),
       selectField(inquiry ? 'owner' : 'rep', inquiry ? 'Owner' : 'Field rep',
         inquiry ? { ...staffNames(true), unassigned: 'Unassigned' } : staffNames(), '', 'All staff'),
       textField('location', 'Location', '', 'maxlength="80"'),
       textField('from', 'From', '', 'type="date"'),
       textField('to', 'To', '', 'type="date"'),
-      ...(inquiry ? [selectField('overdue', 'Response', { yes: 'Overdue' }, '', 'All inquiries')] : []),
     ];
     filters.innerHTML = fields.join('') +
       '<div class="crm-filter-actions"><button type="submit" class="button">Apply filters</button>' +

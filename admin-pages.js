@@ -288,7 +288,7 @@ function registerAdminRoutes(app, layout) {
     send(req, res, 'Staff portal', `<div class="staff-heading"><h2>${ownOnly(req.staff) ? 'My pending visits' : 'Pending visits'}</h2>${createLink(req)}</div>
       <p><a href="${visitList}?status=pending">View all ${ownOnly(req.staff) ? 'my ' : ''}pending visits</a></p>
       ${pending.length ? visitTable(pending, 'Pending visits') : '<p>No visits are awaiting review.</p>'}
-      ${showInquiries ? `<section class="staff-stack"><h2>Inquiries needing a response</h2>
+      ${showInquiries ? `<section class="staff-stack"><div class="staff-heading"><h2>Inquiries needing a response</h2>${can(req.staff, 'crm.manage') ? `<a href="${crm}?status=overdue">View overdue inquiries in CRM</a>` : ''}</div>
         <p>Flagged when five full business days have passed without a staff reply.</p>${overdue}</section>` : ''}
       ${can(req.staff, 'university.read') ? '<p><a href="/admin/university-projects">University projects</a></p>' : ''}`, portal);
   });
