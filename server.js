@@ -93,10 +93,11 @@ function contactInfo(content) {
 
 async function editorialPage(slug, html, { results = false, pillar = null, contact = false, preview } = {}) {
   try {
+    const pillarLabels = slug === 'work' || slug === 'home' ? getPool().query('SELECT pillar_code, label FROM pillar') : { rows: [] };
     const [sections, resultContent, labels, contactSections] = await Promise.all([
       preview ? new Map(preview.sections) : publishedSections(slug),
       results ? fieldResults(pillar) : '',
-      slug === 'work' || slug === 'home' ? getPool().query('SELECT pillar_code, label FROM pillar') : { rows: [] },
+      pillarLabels,
       contact && slug !== 'contact' ? publishedSections('contact') : null,
     ]);
     const shared = (contactSections ?? sections).get('public-contact');
@@ -152,7 +153,9 @@ const editorialSources = {
   'job-creation': { standalone: true, results: true, pillar: 'job_creation' },
 };
 for (const [slug, source] of Object.entries(editorialSources)) {
-  source.template = source.standalone ? readFileSync(path.join(publicDirectory, slug + '.html'), 'utf8') : readView(slug);
+  source.template = source.standalone
+    ? readFileSync(path.join(publicDirectory, slug + '.html'), 'utf8').replace('{{headerLinks}}', headerLinks)
+    : readView(slug);
 }
 
 async function renderEditorial(slug, preview) {
@@ -217,32 +220,10 @@ app.get('/get-involved/received', (_req, res) => {
     '<main id="main-content" class="container section-spacing"><h1>Inquiry received</h1><p>SRCA can contact you using the details you provided.</p><p><a href="/">Return home</a></p></main>'));
 });
 
-<<<<<<< Updated upstream
 app.get('/work', async (_req, res) => res.send(await renderEditorial('work')));
 app.get('/contact', async (_req, res) => res.send(await renderEditorial('contact')));
 for (const slug of ['about', 'education', 'basic-human-needs', 'job-creation']) {
   app.get(canonicalPages[slug], async (_req, res) => res.send(await renderEditorial(slug)));
-=======
-app.get('/work', async (_req, res) => {
-  const body = await editorialPage('work', readView('work'));
-  res.send(renderPage('work', 'Our work | Solomon Rise &amp; Care Association',
-    'Explore the three pillars of SRCA’s work in the Solomon Islands.', styles('our-work'), body));
-});
-app.get('/contact', async (_req, res) => {
-  const body = await editorialPage('contact', readView('contact'), { contact: true });
-  res.send(renderPage('contact', 'Contact | Solomon Rise &amp; Care Association',
-    'Find the phone numbers, email, and addresses for SRCA in Honiara.', styles('contact'), body));
-});
-
-for (const [page, pillar] of Object.entries({
-  about: null, education: 'education', 'basic-human-needs': 'basic_human_needs', 'job-creation': 'job_creation',
-})) {
-  const html = readFileSync(path.join(publicDirectory, page + '.html'), 'utf8')
-    .replace('{{headerLinks}}', headerLinks);
-  app.get(canonicalPages[page], async (_req, res) => {
-    res.send(await editorialPage(page, html, { pillar, results: Boolean(pillar), contact: page === 'about' }));
-  });
->>>>>>> Stashed changes
 }
 
 registerAdminRoutes(app, layout);
