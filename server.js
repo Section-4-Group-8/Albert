@@ -12,6 +12,7 @@ const { registerUniversityRoutes } = require('./university-pages');
 const { registerAdminRoutes, staffPage } = require('./admin-pages');
 const { logServerError, responseError } = require('./request-errors');
 const { registerCmsRoutes } = require('./cms-pages');
+const { registerFieldApp } = require('./field-app');
 const { parseContact } = require('./contact-content');
 
 const envFile = path.join(__dirname, '.env');
@@ -214,6 +215,7 @@ for (const [page, pillar] of Object.entries({
 }
 
 registerAdminRoutes(app, layout);
+registerFieldApp(app, { readView, renderPage });
 registerCmsRoutes(app, layout);
 registerUniversityRoutes(app, { readView, renderPage });
 

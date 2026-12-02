@@ -6,6 +6,8 @@ const { httpError } = require('./site-data');
 const { can, requirePermission } = require('./staff-permissions');
 
 const boardUrl = '/university-projects';
+const fieldAppUrl = '/admin/field/';
+const fieldLoginUrl = fieldAppUrl + 'login';
 const cookieName = 'srca.sid';
 const staffCookieName = 'srca.staff.sid';
 const randomToken = () => randomBytes(32).toString('base64url');
@@ -152,6 +154,9 @@ async function callback(req, res, staff = false) {
   if (staff) {
     const account = await findStaff(identity);
     if (!can(account, 'portal.read')) throw httpError(403, 'Use a verified email on an active staff invitation.');
+    if (pending.destination === fieldAppUrl && !can(account, 'visits.create')) {
+      throw httpError(403, 'Your staff role does not allow access to SRCA Field.');
+    }
   }
   await sessionCall(req, 'regenerate');
   req.session.identity = identity;
@@ -183,10 +188,10 @@ async function findStaff(identity) {
   return staff;
 }
 
-async function staffSignedIn(req, res, next) {
+async function staffSignedIn(req, res, next, loginUrl) {
   const identity = req.session.identity;
   if (!identity || !Number.isInteger(identity.exp) || identity.exp * 1000 <= Date.now()) {
-    if (req.method === 'GET') return res.redirect('/admin/login');
+    if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(loginUrl);
     throw httpError(401, 'Sign in again and retry your change.');
   }
   const staff = await findStaff(identity);
@@ -198,13 +203,18 @@ async function staffSignedIn(req, res, next) {
 
 const adminOnly = requirePermission('staff.manage');
 
-function staffAccess(req, res, next) {
-  if (!req.headers.cookie?.split(';').some(cookie => cookie.trimStart().startsWith(staffCookieName + '='))) {
-    if (req.method === 'GET' || req.method === 'HEAD') return res.redirect('/admin/login');
-    throw httpError(401, 'Sign in again and retry your change.');
-  }
-  return staffSessions(req, res, error => error ? next(error) : staffSignedIn(req, res, next).catch(next));
+function staffAccessFor(loginUrl) {
+  return (req, res, next) => {
+    if (!req.headers.cookie?.split(';').some(cookie => cookie.trimStart().startsWith(staffCookieName + '='))) {
+      if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(loginUrl);
+      throw httpError(401, 'Sign in again and retry your change.');
+    }
+    return staffSessions(req, res, error => error ? next(error) : staffSignedIn(req, res, next, loginUrl).catch(next));
+  };
 }
+
+const staffAccess = staffAccessFor('/admin/login');
+const fieldAccess = staffAccessFor(fieldLoginUrl);
 
 function checkCsrf(req, _res, next) {
   if (!sameToken(req.body?.csrf, req.session.csrf)) throw httpError(403, 'Reload the form before submitting.');
@@ -230,16 +240,23 @@ function registerAuth(app) {
 
 function registerStaffAuth(app) {
   app.get('/staff/login', (_req, res) => res.redirect('/admin/login'));
-  app.get('/admin/auth/start', staffSessions, (req, res) => start(req, res, '/admin', true));
+  app.get('/admin/auth/start', staffSessions, (req, res) => {
+    const destination = req.query.app === 'field' ? fieldAppUrl : '/admin';
+    return start(req, res, destination, true);
+  });
   app.get('/admin/auth/callback', staffSessions, (req, res) => callback(req, res, true));
   app.post('/admin/logout', staffSessions, checkCsrf, async (req, res) => {
     const config = settings(true);
     await sessionCall(req, 'destroy');
     res.clearCookie(staffCookieName, { path: '/admin', secure: config.secure, httpOnly: true, sameSite: 'lax' });
     const url = new URL('/logout', config.domain);
-    url.search = new URLSearchParams({ client_id: config.clientId, logout_uri: config.origin + '/admin/login' }).toString();
+    const destination = req.body.app === 'field' ? fieldLoginUrl : '/admin/login';
+    url.search = new URLSearchParams({ client_id: config.clientId, logout_uri: config.origin + destination }).toString();
     res.redirect(303, url.href);
   });
 }
 
-module.exports = { adminOnly, checkCsrf, registerAuth, registerStaffAuth, sessions, signedIn, staffAccess };
+module.exports = {
+  adminOnly, checkCsrf, registerAuth, registerStaffAuth, sessions, signedIn, staffAccess,
+  fieldAccess, fieldAppUrl, fieldLoginUrl,
+};

@@ -24,7 +24,14 @@ const pool = {
   async query(sql, values) {
     if (sql.startsWith('SELECT sess')) return { rows: sessions.has(values[0]) ? [{ sess: structuredClone(sessions.get(values[0])) }] : [] };
     if (sql.startsWith('UPDATE "public"."site_session"')) return { rows: [{ sid: values[1] }] };
-    if (sql.startsWith('DELETE FROM "public"."site_session"')) return { rows: [] };
+    if (sql.startsWith('INSERT INTO "public"."site_session"')) {
+      sessions.set(values[2], structuredClone(values[0]));
+      return { rows: [{ sid: values[2] }] };
+    }
+    if (sql.startsWith('DELETE FROM "public"."site_session"')) {
+      sessions.delete(values[0]);
+      return { rows: [] };
+    }
     if (sql.includes('SELECT staff_id, role FROM staff_user')) {
       assert.match(sql, /identity_provider_subject = \$1 AND email_normalized = \$2 AND active/);
       const staff = accounts.get(values[0]);
@@ -88,11 +95,16 @@ require.cache[require.resolve('../cms-data')] = { exports: {
   async unpublish() { calls.push(['cms-unpublish']); },
 } };
 const { registerCmsRoutes } = require('../cms-pages');
+const { registerFieldApp } = require('../field-app');
 const { registerAdminRoutes } = require('../admin-pages');
 const { registerUniversityRoutes } = require('../university-pages');
 const app = express();
 app.use(express.urlencoded({ extended: false }));
 registerAdminRoutes(app, '<html><body>{{header}}{{main}}{{footer}}</body></html>');
+registerFieldApp(app, {
+  readView: name => readFileSync(path.join(__dirname, '../views', name + '.html'), 'utf8'),
+  renderPage: (_name, _title, _description, assets, body) => assets + body,
+});
 registerCmsRoutes(app, readFileSync(path.join(__dirname, '../views/layout.html'), 'utf8'));
 registerUniversityRoutes(app, {
   readView: name => readFileSync(path.join(__dirname, '../views', name + '.html'), 'utf8'),
@@ -298,4 +310,82 @@ test('CMS validation preserves submitted text and the original stale-edit token'
     assert.match(html, /name="latest" value="7"/);
     assert.match(html, /Review the selected media/);
   } finally { cms.saveDraft = original; }
+});
+
+test('Field app opens its own login and accepts only staff who can record visits', async () => {
+  const start = await request('/field');
+  assert.equal(start.headers.get('location'), '/admin/field/');
+  const anonymous = await request('/admin/field/');
+  assert.equal(anonymous.status, 302);
+  assert.equal(anonymous.headers.get('location'), '/admin/field/login');
+  const login = await request('/admin/field/login');
+  assert.equal(login.status, 200);
+  assert.match(await login.text(), /Continue to sign in/);
+  assert.match(login.headers.get('cache-control'), /no-store/);
+
+  for (const role of ['admin', 'editor', 'field_staff', 'viewer']) {
+    const response = await request('/admin/field/', actor(role));
+    assert.equal(response.status, role === 'viewer' ? 403 : 200);
+    if (role !== 'viewer') assert.match(await response.text(), /You’re signed in/);
+  }
+});
+
+test('staff OAuth returns to Field and persists the new session in site_session', async t => {
+  const { createHash, generateKeyPairSync, sign } = require('node:crypto');
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const realFetch = global.fetch;
+  const email = 'field-oauth@example.test';
+  const subject = 'field-oauth-test-subject';
+  accounts.set(subject, { staff_id: '2', email, role: 'field_staff', active: true });
+
+  const first = await request('/admin/auth/start?app=field');
+  assert.equal(first.status, 302);
+  const authUrl = new URL(first.headers.get('location'));
+  const cookie = first.headers.getSetCookie()[0].split(';')[0];
+  const nonce = authUrl.searchParams.get('nonce');
+  const state = authUrl.searchParams.get('state');
+  const challenge = authUrl.searchParams.get('code_challenge');
+  const issuer = process.env.STAFF_COGNITO_ISSUER;
+  const provider = process.env.STAFF_COGNITO_DOMAIN;
+  const clientId = process.env.STAFF_COGNITO_CLIENT_ID;
+  assert.equal(authUrl.searchParams.get('redirect_uri'), process.env.SRCA_SITE_ORIGIN + '/admin/auth/callback');
+
+  const now = Math.floor(Date.now() / 1000);
+  const tokenParts = [{ alg: 'RS256', kid: 'field-test-key' }, {
+    sub: subject, email, email_verified: true, iss: issuer, aud: clientId,
+    exp: now + 3600, iat: now, nonce, token_use: 'id',
+  }].map(value => Buffer.from(JSON.stringify(value)).toString('base64url'));
+  const token = tokenParts.join('.') + '.' +
+    sign('RSA-SHA256', Buffer.from(tokenParts.join('.')), privateKey).toString('base64url');
+
+  t.mock.method(global, 'fetch', (url, options) => {
+    if (url === provider + '/oauth2/token') {
+      assert.equal(options.body.get('code'), 'test-field-code');
+      assert.equal(createHash('sha256').update(options.body.get('code_verifier')).digest('base64url'), challenge);
+      return Promise.resolve(Response.json({ id_token: token }));
+    }
+    if (url === issuer + '/.well-known/jwks.json') {
+      return Promise.resolve(Response.json({ keys: [
+        { ...publicKey.export({ format: 'jwk' }), kid: 'field-test-key', alg: 'RS256', use: 'sig' },
+      ] }));
+    }
+    if (typeof url === 'string' && url.startsWith(origin + '/')) return realFetch(url, options);
+    throw new Error('Unexpected network request from field sign-in test.');
+  });
+
+  const callback = await request('/admin/auth/callback?code=test-field-code&state=' + state, { cookie });
+  assert.equal(callback.status, 302);
+  assert.equal(callback.headers.get('location'), '/admin/field/');
+  const signedInCookie = callback.headers.getSetCookie()[0].split(';')[0];
+  assert.notEqual(signedInCookie, cookie);
+  const saved = [...sessions.entries()].find(([, value]) => value.identity?.sub === subject);
+  assert.ok(saved, 'session persisted through the PostgreSQL store');
+  assert.equal((await request('/admin/field/', { cookie: signedInCookie })).status, 200);
+  assert.equal((await request('/admin/logout', { cookie: signedInCookie }, 'POST',
+    { app: 'field', csrf: 'invalid' })).status, 403);
+  const logout = await request('/admin/logout', { cookie: signedInCookie }, 'POST', { app: 'field', csrf: saved[1].csrf });
+  assert.equal(logout.status, 303);
+  assert.equal(new URL(logout.headers.get('location')).searchParams.get('logout_uri'),
+    process.env.SRCA_SITE_ORIGIN + '/admin/field/login');
+  assert.equal(sessions.has(saved[0]), false);
 });

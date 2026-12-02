@@ -116,6 +116,18 @@ The KPIs tab shows all-time inquiry submissions and visits recorded under the
 count uses the recorder’s current role. Admins, editors, and viewers can access
 the KPIs and the CRM placeholder.
 
+### Field app sign-in
+
+Share **/field** with staff. It opens the installable SRCA Field sign-in on the
+same site. The browser can add it to the home screen when served over HTTPS.
+Sign-in uses the staff Cognito pool and the existing
+/admin/auth/callback. Add <SRCA_SITE_ORIGIN>/admin/field/login to the staff
+app client's allowed sign-out URLs alongside /admin/login.
+
+Admins, editors, and field staff use their existing invited accounts. The
+app checks the active role in public.staff_user and saves the sign-in session
+in public.site_session. The sign-in flow needs connectivity.
+
 ## Published content
 
 The staff CMS is available at `/admin/content`. Admins/editors can save drafts,
