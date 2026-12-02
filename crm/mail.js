@@ -21,7 +21,7 @@ function startMail(getPool, env) {
          FROM public.crm_email_outbox o JOIN public.inquiry i USING(inquiry_id)
          JOIN public.crm_record r USING(crm_record_id) LEFT JOIN public.staff_user u ON u.staff_id=o.owner_id
          WHERE o.sent_at IS NULL AND o.cancelled_at IS NULL AND o.attempt_count < 8
-           AND i.crm_archived_at IS NULL AND o.next_attempt_at <= now()
+           AND (i.crm_archived_at IS NULL OR o.receipt_text IS NOT NULL) AND o.next_attempt_at <= now()
          ORDER BY o.next_attempt_at,o.email_id LIMIT 1 FOR UPDATE OF o SKIP LOCKED`
       );
       const item = rows[0];
@@ -31,10 +31,11 @@ function startMail(getPool, env) {
         return true;
       }
       const acknowledgement = item.kind === 'acknowledgment';
-      const subject = acknowledgement ? 'SRCA received your inquiry' : 'An SRCA inquiry was assigned to you';
+      const subject = item.receipt_text ? 'Your SRCA university project inquiry'
+        : acknowledgement ? 'SRCA received your inquiry' : 'An SRCA inquiry was assigned to you';
       const canOpenCrm = !acknowledgement && item.owner_role === 'admin';
       const body = acknowledgement
-        ? 'Thank you for contacting Solomon Rise & Care Association. Our team received your inquiry and will follow up.'
+        ? item.receipt_text || 'Thank you for contacting Solomon Rise & Care Association. Our team received your inquiry and will follow up.'
         : 'An SRCA inquiry has been assigned to you. ' + (canOpenCrm
           ? 'Sign in to the staff portal to review it.'
           : 'Contact an SRCA administrator for the details.');

@@ -7,7 +7,8 @@ Express site for Solomon Rise & Care Association. Run `npm start` and open
 
 Run the SQL as the database owner. For a new database, apply `database/schema.sql`
 first. Then apply `database/site-integration.sql`, `database/admin-visits.sql`,
-`database/staff-invitations.sql`, `database/admin-crm.sql`, and `database/seed.sql` in that order. On an
+`database/staff-invitations.sql`, `database/admin-crm.sql`, `database/university-inquiries.sql`,
+and `database/seed.sql` in that order. On an
 existing database, apply the missing migrations in the same order. Use a login with
 membership in `srca_app_role` for the web server.
 
@@ -30,7 +31,15 @@ own page states.
 
 See [CRM setup](CRM-setup.md) for the protected CRM tab and optional email delivery.
 
-## University project sign-in
+## University project inquiries
+
+Visitors select **Apply** on the public university board and submit an inquiry at
+`/university-projects/apply`. The form accepts a specific open project or a general
+inquiry. Each submission appears in **Admin → CRM** under **University** and
+queues an email copy of the answers. See [CRM email delivery](CRM-setup.md#email-delivery)
+for the configuration. Applicants can submit the form without signing in.
+
+## Existing university team accounts
 
 Use a Cognito user pool with a managed login domain and an app client configured
 for the authorization code grant with `openid` and `email` scopes. Register
@@ -46,7 +55,7 @@ Cognito callbacks use `http://localhost`, with the same port as `SRCA_SITE_ORIGI
 | `COGNITO_CLIENT_SECRET` | Set only if the app client has a secret. |
 | `SRCA_SESSION_SECRET` | A shared random secret of at least 32 characters. Use the same value across app instances. |
 
-Applicants sign in with a verified email. Each new team is linked to its lead's
+Existing teams sign in with a verified email. Each team is linked to its lead's
 Cognito subject in `student_team_identity`. For existing teams, an operator must
 associate the verified Cognito subject with the correct team ID before the lead
 can see the team's records. University project administration uses the staff login.

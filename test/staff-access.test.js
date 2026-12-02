@@ -23,6 +23,7 @@ const visitId = '11111111-1111-4111-8111-111111111111';
 const photoId = '22222222-2222-4222-8222-222222222222';
 const pool = {
   async query(sql, values) {
+    if (sql.includes('jsonb_agg(p ORDER BY p.label)')) return { rows: [{ pillars: [{code:'education',label:'Education'}] }] };
     if (sql.startsWith('SELECT sess')) return { rows: sessions.has(values[0]) ? [{ sess: structuredClone(sessions.get(values[0])) }] : [] };
     if (sql.startsWith('UPDATE "public"."site_session"')) return { rows: [{ sid: values[1] }] };
     if (sql.startsWith('INSERT INTO "public"."site_session"')) {
@@ -71,7 +72,7 @@ require.cache[require.resolve('../university-data')] = { exports: {
     return filter?.id ? [{ title: 'Test project', team_name: 'Test team', university_name: 'Test university',
       status: applicationStatus, proposal: 'Test proposal', approved_funding_total: '100', approved_currency_code: 'SBD' }] : [];
   },
-  async opportunities() { return []; },
+  async opportunities() { return [{ opportunity_id: '7', title: 'Test water project', problem: 'Test problem' }]; },
   async milestonesFor() { return [{ milestone_id: '1', deliverable: 'Test milestone', report_id: '1',
     accepted_at: null, body: 'Test report', planned_amount: '100', released: '0', currency_code: 'SBD' }]; },
   async reviewScores() { return []; },
@@ -159,6 +160,21 @@ async function request(url, person, method = 'GET', body = {}) {
     ...(method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
   }, ...(method === 'POST' ? { body: new URLSearchParams(body) } : {}) });
 }
+
+test('public university Apply opens a preselected inquiry form without a session', async () => {
+  const board = await request('/university-projects');
+  assert.equal(board.status, 200);
+  const html = await board.text();
+  assert.match(html, /href="\/university-projects\/apply">Apply<\/a>/);
+  assert.match(html, /href="\/university-projects\/apply\?opportunity=7"/);
+  assert.doesNotMatch(html, /href="\/university-projects\/team/);
+  const form = await request('/university-projects/apply?opportunity=7');
+  assert.equal(form.status, 200);
+  assert.match(form.headers.get('cache-control'), /no-store/);
+  const contents = await form.text();
+  assert.match(contents, /action="\/university-projects\/apply"/);
+  assert.match(contents, /<option value="7" selected>Test water project/);
+});
 
 test('policy denies unknown roles/permissions and missing field-staff identity', () => {
   for (const role of [undefined, '', 'owner', '__proto__', 'ADMIN']) {

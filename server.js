@@ -6,7 +6,7 @@ const { getPool } = require('./db');
 const { startMail } = require('./crm/mail');
 const getImpactLocations = require('./impact-locations');
 const { businesses, cards, renderProfile } = require('./business-profiles');
-const { renderInquiry, saveInquiry } = require('./inquiries');
+const { renderInquiry, submitPublicInquiry } = require('./inquiries');
 const { applySections, documents, escapeHtml, fieldResults, httpError, publishedSections, recordId, sectionMarkup } = require('./site-data');
 const { registerUniversityRoutes } = require('./university-pages');
 const { registerAdminRoutes, staffPage } = require('./admin-pages');
@@ -208,12 +208,7 @@ app.get('/get-involved', async (_req, res) => {
     'Contact SRCA as a donor, university, or business.', styles('get-involved') + script('get-involved'), body));
 });
 app.post('/get-involved', async (req, res) => {
-  const origin = req.get('Origin');
-  const expected = process.env.SRCA_SITE_ORIGIN || `${req.protocol}://${req.get('Host')}`;
-  if (req.get('Sec-Fetch-Site') === 'cross-site' || (origin && origin !== expected)) {
-    throw httpError(403, 'Submit the inquiry from the SRCA website.');
-  }
-  if (!req.body?.website) await saveInquiry(req.body ?? {}, req.ip);
+  await submitPublicInquiry(req);
   res.redirect(303, '/get-involved/received');
 });
 app.get('/get-involved/received', (_req, res) => {

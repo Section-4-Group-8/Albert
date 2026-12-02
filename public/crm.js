@@ -27,6 +27,7 @@
     .filter(person => !owners || (person.active && ['admin', 'editor'].includes(person.role)) || person.staff_id === selected)
     .map(person => [person.staff_id, person.email]));
   const entryKind = { visit: 'Visit', people_served: 'People served', business_metrics: 'Business metrics' };
+  const projectLabel = item => item.opportunity_title || (item.university_project ? 'General university project inquiry' : '');
   const visitLocation = record => record.location_name || [record.latitude, record.longitude].filter(value => value != null).join(', ');
   const action = (label, command, record, extra = '') =>
     `<button type="button" class="crm-secondary ${extra}" data-command="${command}" data-record="${esc(record)}">${esc(label)}</button>`;
@@ -77,9 +78,11 @@
     const requested = location.hash.slice(1);
     const next = Object.hasOwn(sections, requested) ? requested : 'inquiries';
     if (next === section) return;
+    const initialType = !section && next === 'inquiries' ? new URLSearchParams(location.search).get('type') : null;
     section = next;
     page = 1;
     query = new URLSearchParams();
+    if (Object.hasOwn(choices.types, initialType)) query.set('type', initialType);
     setNotice('');
     for (const link of node('tabs').children) {
       if (link.dataset.tab === section) link.setAttribute('aria-current', 'page');
@@ -98,7 +101,7 @@
     filters.hidden = false;
     const inquiry = section === 'inquiries';
     const fields = [
-      ...(inquiry ? [selectField('type', 'Type', choices.types, '', 'All types')] : []),
+      ...(inquiry ? [selectField('type', 'Type', choices.types, query.get('type'), 'All types')] : []),
       selectField('status', 'Status', inquiry ? choices.status : choices.review, '', 'All statuses'),
       selectField('pillar', 'Pillar', choices.pillars, '', 'All pillars'),
       selectField(inquiry ? 'owner' : 'rep', inquiry ? 'Owner' : 'Field rep',
@@ -167,7 +170,7 @@
       <td data-label="Actions"><a class="crm-secondary" href="/admin/visits/${esc(item.entry_id)}">Open visit</a></td></tr>`));
     return table(['Contact', 'Type and pillar', 'Status', 'Owner', 'Received', 'Actions'], entries.map(item => `
       <tr><td data-label="Record"><div><span class="crm-name">${esc(item.name)}</span><p class="crm-meta">${esc(item.organization_name || item.email)}</p></div></td>
-      <td data-label="Type"><div>${esc(choices.types[item.inquiry_type])}<p class="crm-meta">${esc(pillarNames(item.pillars))}</p></div></td>
+      <td data-label="Type"><div>${esc(choices.types[item.inquiry_type])}<p class="crm-meta">${esc([projectLabel(item), pillarNames(item.pillars)].filter(Boolean).join(" · "))}</p></div></td>
       <td data-label="Status"><div>${badge(item.status, choices.status)}${item.needs_response ? '<br><span class="crm-pill" data-state="overdue">Response overdue</span>' : ''}</div></td>
       <td data-label="Owner">${esc(item.owner_email || 'Unassigned')}</td><td data-label="Received">${dateLabel(item.submitted_at)}</td>
       <td data-label="Actions">${action('Open', 'edit-inquiry', item.inquiry_id)}</td></tr>`));
@@ -224,7 +227,12 @@
     const owner = selectField('ownerId', 'Owner', staffNames(true, item.owner_id), item.owner_id, 'Unassigned');
     const meta = inquiryId ? `<p class="crm-meta">Received ${dateLabel(item.submitted_at)} · Response target ${dateLabel(item.due_on)}</p>` : '';
     showDialog(inquiryId ? 'Inquiry from ' + item.name : 'Add inquiry',
-      `${meta}${inquiryId ? `<p><a href="/admin/inquiries/${esc(inquiryId)}/triage">AI classification and staff review</a></p>` : ''}<form id="crm-edit-inquiry"><div class="fields-grid">
+      `${meta}${projectLabel(item) ? `<p><strong>Project</strong> ${esc(projectLabel(item))}</p>` : ''}
+      ${item.university_project && item.email ? `<p><a class="crm-secondary" href="mailto:${esc(encodeURIComponent(item.receipt?.recipient || item.email).replace('%40', '@'))}">Email applicant</a></p>` : ''}
+${item.receipt ? `<details><summary>Original university inquiry</summary>
+        <p class="crm-meta">${item.receipt.sent_at ? "Email copy sent" : item.receipt.attempt_count >= 8 ? "Email copy failed" : "Email copy queued"}</p>
+        <p class="crm-message">${esc(item.receipt.receipt_text)}</p></details>` : ''}
+      ${inquiryId ? `<p><a href="/admin/inquiries/${esc(inquiryId)}/triage">AI classification and staff review</a></p>` : ''}<form id="crm-edit-inquiry"><div class="fields-grid">
         ${owner}${inquiryId ? selectField('status', 'Status', choices.status, item.status) : ''}</div>
         <div data-inquiry-fields class="field-stack"></div>
         ${inquiryId ? item.replied ? '<p class="crm-meta">Staff reply recorded.</p>' : '<label class="field-check"><input type="checkbox" name="responded">Record that staff replied</label>' : ''}
