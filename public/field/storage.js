@@ -31,6 +31,12 @@
   const save = entry => access('entries','readwrite', store => store.put(entry));
   const read = (owner,id) => access('entries','readonly', store => store.get([owner,id]));
 
+  async function requestSync(owner) {
+    const waiting = (await entries(owner)).filter(entry => entry.status === 'queued');
+    for (const entry of waiting) await save({ ...entry, syncRequested:true });
+    return waiting.length;
+  }
+
   async function api(route, options) {
     const response = await root.fetch('/field/api/' + route, { cache:'no-store', redirect:'manual', ...options });
     if (response.type === 'opaqueredirect' || [301,302,303,401].includes(response.status)) {
@@ -73,7 +79,7 @@
   async function runSync() {
     const owner = await getDevice('owner');
     if (!owner) return;
-    const waiting = (await entries(owner)).filter(item => item.status === 'queued');
+    const waiting = (await entries(owner)).filter(item => item.status === 'queued' && item.syncRequested === true);
     if (!waiting.length) return;
     const current = await api('session');
     if (current.owner !== owner || (await getDevice('owner')) !== owner) {
@@ -101,6 +107,6 @@
   function sync() {
     return root.navigator?.locks ? root.navigator.locks.request('srca-field-sync', runSync) : runSync();
   }
-  root.fieldStore = { getDevice, setDevice, entries, save, read, api, sync };
+  root.fieldStore = { getDevice, setDevice, entries, save, read, api, sync, requestSync };
 })(globalThis);
 

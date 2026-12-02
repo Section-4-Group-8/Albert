@@ -1,5 +1,5 @@
 importScripts('/field/storage.js');
-const version = 'srca-field-shell-v1';
+const version = 'srca-field-shell-v2';
 const assets = ['/field/shell.html','/field/workspace.css','/field/workspace.js','/field/storage.js',
   '/field/consent.js','/assets/icon-192.png'];
 self.addEventListener('install', event => {

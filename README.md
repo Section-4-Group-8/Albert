@@ -173,9 +173,11 @@ Sign-in needs connectivity.
 
 ### Offline visit submission and sync status
 
-The visit form saves a submitted entry to this browser's IndexedDB before trying
-to send it to the server. While the form page is open, it retries queued entries
-when connectivity returns. The queue is scoped to the signed-in staff account;
+The visit form saves a submitted entry to this browser's IndexedDB and does not
+send it until staff taps **Sync now** on the field dashboard. Staff can request a
+sync while offline; requested entries retry when connectivity returns and when
+the field app becomes active again. Entries that have not been explicitly
+requested remain on the phone. The queue is scoped to the signed-in staff account;
 the server reuses the entry UUID as an idempotency key, so retrying a submission
 does not create a duplicate visit. The form shows visits waiting on this device
 and receipts confirmed by SRCA. Unsent photos, notes, and consent details remain
