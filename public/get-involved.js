@@ -1,28 +1,32 @@
 const inquiryForm = document.querySelector('#inquiry-form');
-const inquiryType = document.querySelector('#inquiry-type');
-const inquiryPrompt = document.querySelector('#inquiry-prompt');
+const inquiryFields = document.querySelector('#inquiry-fields');
 const inquiryStatus = document.querySelector('#inquiry-status');
-const inquiryPrompts = new Map([
-  ['donor', 'Tell us which programs interest you and what kind of support you’d like to discuss.'],
-  ['university', 'Describe your program, the type of student or research partnership you have in mind, and your timeline.'],
-  ['business', 'Tell us what your business does and how you’d like to collaborate with SRCA.'],
-]);
-const defaultInquiryPrompt = inquiryPrompt.textContent;
+const inquirySubmit = document.querySelector('#inquiry-submit');
+const requestedType = new URLSearchParams(window.location.search).get('type');
+const inquiryType = Object.hasOwn(window.srcaFields.choices.types, requestedType) ? requestedType : '';
+window.srcaFields.attach(inquiryFields, { inquiry_type: inquiryType });
+inquirySubmit.disabled = false;
 
-function updateInquiryPrompt() {
-  inquiryPrompt.textContent = inquiryPrompts.get(inquiryType.value) || defaultInquiryPrompt;
-}
-
-inquiryForm.addEventListener('submit', event => {
+inquiryForm.addEventListener('submit', async event => {
   event.preventDefault();
-  const fields = new FormData(inquiryForm);
-  if (!fields.get('name').trim() || !fields.get('message').trim()) {
-    inquiryStatus.textContent = 'Enter your name and a message to check the example inquiry.';
-    return;
+  inquirySubmit.disabled = true;
+  inquiryStatus.textContent = 'Sending your inquiry…';
+  try {
+    const body = window.srcaFields.read(inquiryForm);
+    const response = await fetch('/api/inquiries', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || 'The inquiry could not be sent. Please try again.');
+    }
+    inquiryForm.reset();
+    inquiryFields.dispatchEvent(new Event('input'));
+    inquiryStatus.textContent = 'Thank you. SRCA received your inquiry.';
+  } catch (error) {
+    inquiryStatus.textContent = error.message;
+  } finally {
+    inquirySubmit.disabled = false;
   }
-  inquiryStatus.textContent = 'Your example inquiry is complete. Nothing was sent or saved.';
 });
-inquiryForm.addEventListener('input', () => { inquiryStatus.textContent = ''; });
-inquiryType.addEventListener('change', updateInquiryPrompt);
-updateInquiryPrompt();
-inquiryForm.querySelector('fieldset').disabled = false;
+

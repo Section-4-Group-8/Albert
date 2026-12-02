@@ -1,0 +1,46 @@
+<main id="main-content" class="crm" tabindex="-1">
+  <section class="crm-hero">
+    <div class="container crm-hero-content">
+      <div>
+        <h1>SRCA workspace</h1>
+        <p id="crm-intro">Sign in to open your workspace.</p>
+      </div>
+      <button class="crm-sign-out" type="button" id="crm-sign-out" hidden>Sign out</button>
+    </div>
+  </section>
+
+  <div class="container crm-body">
+    <section id="crm-login" class="crm-login crm-surface" hidden aria-labelledby="crm-login-title">
+      <h2 id="crm-login-title">Welcome to SRCA</h2>
+      <p id="crm-login-copy">Sign in with the email address you used to contact SRCA or your staff email.</p>
+      <a id="crm-login-action" class="button" href="/crm/sign-in">Sign in to SRCA</a>
+      <a class="text-link" href="/get-involved#inquiry-form">Send an inquiry</a>
+    </section>
+    <p id="crm-notice" class="crm-notice" role="status" aria-live="polite">Loading your workspace…</p>
+    <div class="crm-shell" id="crm-workspace" hidden>
+      <aside class="crm-sidebar">
+        <div class="crm-identity">
+          <span id="crm-role" class="crm-role"></span>
+          <p id="crm-email"></p>
+        </div>
+        <nav aria-label="Workspace" id="crm-tabs"></nav>
+      </aside>
+      <section id="crm-panel" class="crm-surface crm-main" aria-labelledby="crm-title">
+        <header class="crm-panel-head">
+          <div><h2 id="crm-title"></h2><p id="crm-description"></p></div>
+          <div id="crm-actions" class="crm-actions"></div>
+        </header>
+        <form id="crm-filters" class="crm-filters" aria-label="Filter records" hidden></form>
+        <div id="crm-results" aria-live="polite"></div>
+        <nav id="crm-pagination" class="crm-pagination" aria-label="Result pages" hidden></nav>
+      </section>
+    </div>
+  </div>
+
+  <dialog id="crm-dialog" class="crm-dialog" aria-labelledby="crm-dialog-title">
+    <header><h2 id="crm-dialog-title"></h2><button id="crm-dialog-close" class="crm-secondary" type="button">Close</button></header>
+    <div id="crm-dialog-body"></div>
+  </dialog>
+  <noscript><p class="container crm-notice">Enable JavaScript to use the SRCA workspace.</p></noscript>
+</main>
+
