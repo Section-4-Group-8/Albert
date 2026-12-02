@@ -157,21 +157,32 @@ function signedEvidence(record) {
 function conflictReview(req, visit) {
   if (!canReview(req.staff) || !visit.conflicts?.length) return '';
   return `<section class="staff-panel staff-stack"><h2>Conflicting offline edits</h2>
-    <p>The current version is above. Check each incoming version before choosing. The unselected version stays in the record history.</p>
+    <p>Compare the current and incoming versions side by side. Choose which version to keep; the other stays in the record history.</p>
     ${visit.conflicts.map(item => {
-      const values = [
-        ['Date',date(item.observed_on)], ['Recorded by',item.recorder], ['Site',item.site || '—'],
-        ['Pillars',item.pillars.join(', ')], ['Coordinates',`${item.latitude}, ${item.longitude}`],
-        ['Note',item.note || '—'], ...metricFacts(item),
+      const facts = version => [
+        ['Date',date(version.observed_on)], ['Recorded by',version.recorder], ['Site',version.site || '—'],
+        ['Pillars',version.pillars.join(', ')], ['Coordinates',`${version.latitude}, ${version.longitude}`],
+        ['Note',version.note || '—'], ...metricFacts(version),
       ];
-      return `<article class="staff-panel staff-stack"><h3>Incoming offline version</h3>
-        <dl class="staff-facts">${values.map(([label,value]) => `<div><dt>${h(label)}</dt><dd>${h(value)}</dd></div>`).join('')}</dl>
-        ${item.photos.map(photo => `<p><a href="${portal}/photos/${h(photo.id)}">View photo: ${h(photo.alt)}</a></p>`).join('')}
+      const factList = values => `<dl class="staff-facts">${values.map(([label,value]) => `<div><dt>${h(label)}</dt><dd>${h(value)}</dd></div>`).join('')}</dl>`;
+      const photoLinks = photos => photos.length
+        ? `<div class="conflict-photos"><strong>Photos</strong>${photos.map(photo => `<a href="${portal}/photos/${h(photo.id)}">${h(photo.alt || 'View photo')}</a>`).join('')}</div>`
+        : '<p class="conflict-no-photos">No photos attached</p>';
+      return `<article class="conflict-pair" aria-label="Compare conflicting versions">
+        <div class="conflict-columns">
+          <section class="conflict-version"><h3>Current version</h3>
+            ${factList(facts(visit))}${photoLinks(visit.photos.map(photo => ({ id:photo.item_id,alt:photo.alt_text })))}
+          </section>
+          <section class="conflict-version"><h3>Incoming version</h3>
+            ${factList(facts(item))}${photoLinks(item.photos)}
+          </section>
+        </div>
         <form class="staff-actions" method="post" action="${visitList}/${h(visit.entry_id)}/conflict">
           ${csrf(req)}<input type="hidden" name="revision" value="${h(item.revision_id)}">
           <button class="button" type="submit" name="keep" value="current">Keep current version</button>
           <button class="button" type="submit" name="keep" value="incoming">Use incoming version</button>
-        </form></article>`;
+        </form>
+      </article>`;
     }).join('')}
   </section>`;
 }
@@ -182,11 +193,12 @@ function visitDetails(req, visit) {
     ['Pillars', visit.pillars.join(', ')], ['Coordinates', `${visit.latitude}, ${visit.longitude}`], ['Note', visit.note || '—'],
     ...metricFacts(visit),
   ];
+  const hasConflict = canReview(req.staff) && visit.conflicts?.length;
   return `<p><a href="${visitList}">Back to visits</a></p>
-    <section class="staff-panel staff-stack staff-narrow">
+    ${hasConflict ? conflictReview(req, visit) : `<section class="staff-panel staff-stack staff-narrow">
       <div class="staff-heading"><h2>Visit details</h2>${badge(visit.status)}</div>
       <dl class="staff-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${h(value)}</dd></div>`).join('')}</dl>
-    </section>${visit.photos.length ? `<section class="staff-panel staff-stack"><h2>Visit photos</h2>
+    </section>`}${visit.photos.length ? `<section class="staff-panel staff-stack"><h2>Visit photos</h2>
       <div class="staff-grid">${visit.photos.map(photo => `<div class="staff-stack">
         ${photo.withdrawn ? '<p>Photo withdrawn</p>' : `<img class="staff-photo" loading="lazy" src="${portal}/photos/${h(photo.item_id)}" alt="${h(photo.alt_text)}">`}
         <p>${h(photo.alt_text)}</p><p>${photo.identifiable_people_present ? `${h(photo.consents)} consent record(s)` : 'No identifiable people reported'}</p>
@@ -197,7 +209,6 @@ function visitDetails(req, visit) {
         ${canReview(req.staff) && !photo.withdrawn ? `<form method="post" action="${visitList}/${h(visit.entry_id)}/photos/${h(photo.item_id)}/withdraw">
           ${csrf(req)}<button class="button" type="submit">Withdraw photo</button></form>` : ''}
       </div>`).join('')}</div></section>` : ''}
-    ${conflictReview(req, visit)}
     ${canReview(req.staff) ? '<script src="/field-signature-review.js" defer></script>' : ''}
     ${canReview(req.staff) ? `<form class="staff-panel staff-stack staff-narrow" method="post" action="${visitList}/${h(visit.entry_id)}/review">
       <h2>Review visit</h2>${csrf(req)}
