@@ -8,6 +8,8 @@ const { can, requirePermission } = require('./staff-permissions');
 const boardUrl = '/university-projects';
 const fieldAppUrl = '/field/';
 const fieldLoginUrl = fieldAppUrl + 'login';
+const fieldCallbackPath = fieldAppUrl + 'auth/callback';
+const fieldSignedOutUrl = fieldAppUrl + 'signed-out';
 const cookieName = 'srca.sid';
 const staffCookieName = 'srca.staff.sid';
 const fieldCookieName = 'srca.field.sid';
@@ -58,7 +60,10 @@ function sessionFor(req, res, next, staff, name = staff ? staffCookieName : cook
 const sessions = (req, res, next) => sessionFor(req, res, next, false);
 const staffSessions = (req, res, next) => sessionFor(req, res, next, true);
 const fieldSessions = (req, res, next) => sessionFor(req, res, next, true, fieldCookieName);
-const fieldStaffConfig = () => settings(true);
+function fieldStaffConfig() {
+  const config = settings(true);
+  return { ...config, callbackUrl: config.origin + fieldCallbackPath };
+}
 
 function sameToken(actual, expected) {
   if (typeof actual !== 'string' || typeof expected !== 'string' || actual.length !== expected.length) return false;
@@ -71,7 +76,7 @@ function sessionCall(req, method) {
   return new Promise((resolve, reject) => req.session[method](error => error ? reject(error) : resolve()));
 }
 
-async function checkIdToken(token, nonce, config, emailMfa = false) {
+async function checkIdToken(token, nonce, config) {
   if (typeof token !== 'string') throw httpError(401, 'Sign-in could not be verified.');
   const parts = token.split('.');
   if (parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) {
@@ -89,7 +94,7 @@ async function checkIdToken(token, nonce, config, emailMfa = false) {
       || claims.iss !== config.issuer || claims.aud !== config.clientId || claims.token_use !== 'id'
       || !Number.isInteger(claims.exp) || claims.exp <= now || !Number.isInteger(claims.iat) || claims.iat > now + 60
       || (claims.nbf != null && (!Number.isInteger(claims.nbf) || claims.nbf > now))
-      || (nonce !== null && !sameToken(claims.nonce, nonce)) || typeof claims.sub !== 'string' || !claims.sub) {
+      || !sameToken(claims.nonce, nonce) || typeof claims.sub !== 'string' || !claims.sub) {
     throw httpError(401, 'Sign-in could not be verified.');
   }
   let keys = keysByIssuer.get(config.issuer);
@@ -114,15 +119,11 @@ async function checkIdToken(token, nonce, config, emailMfa = false) {
   return {
     sub: claims.sub,
     exp: claims.exp,
-    email: (claims.email_verified === true || emailMfa) && typeof claims.email === 'string' ? claims.email : null,
+    email: claims.email_verified === true && typeof claims.email === 'string' ? claims.email : null,
   };
 }
 
-// Native Cognito auth returns the token directly over TLS, without OAuth nonce.
-const verifyFieldIdentity = token => checkIdToken(token, null, fieldStaffConfig(), true);
-
-async function start(req, res, destination, staff = false) {
-  const config = settings(staff);
+async function start(req, res, destination, config, promptForLogin = false) {
   const pending = { state: randomToken(), nonce: randomToken(), verifier: randomToken(), destination, expires: Date.now() + 600000 };
   req.session.login = pending;
   await sessionCall(req, 'save');
@@ -133,11 +134,11 @@ async function start(req, res, destination, staff = false) {
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(pending.verifier).digest('base64url'),
   }).toString();
-  if (staff) url.searchParams.set('prompt', 'login');
+  if (promptForLogin) url.searchParams.set('prompt', 'login');
   res.redirect(url.href);
 }
 
-async function callback(req, res, staff = false) {
+async function callback(req, res, config, permission) {
   const pending = req.session.login;
   if (!pending || pending.expires <= Date.now() || !sameToken(req.query.state, pending.state)
       || typeof req.query.code !== 'string') {
@@ -145,7 +146,6 @@ async function callback(req, res, staff = false) {
   }
   delete req.session.login;
   await sessionCall(req, 'save');
-  const config = settings(staff);
   const body = new URLSearchParams({
     grant_type: 'authorization_code', code: req.query.code, code_verifier: pending.verifier,
     redirect_uri: config.callbackUrl, client_id: config.clientId,
@@ -157,9 +157,9 @@ async function callback(req, res, staff = false) {
   if (!response.ok) throw httpError(401, 'Sign-in could not be completed. Start sign-in again.');
   const { id_token: token } = await response.json();
   const identity = await checkIdToken(token, pending.nonce, config);
-  if (staff) {
+  if (permission) {
     const account = await findStaff(identity);
-    if (!can(account, 'portal.read')) throw httpError(403, 'Use a verified email on an active staff invitation.');
+    if (!can(account, permission)) throw httpError(403, 'Use a verified email on an active staff invitation.');
   }
   await sessionCall(req, 'regenerate');
   req.session.identity = identity;
@@ -228,9 +228,9 @@ function registerAuth(app) {
   app.get('/university-projects/sign-in', sessions, (req, res) => {
     const selected = typeof req.query.opportunity === 'string' && /^[1-9]\d{0,18}$/.test(req.query.opportunity)
       ? '?opportunity=' + req.query.opportunity : '';
-    return start(req, res, boardUrl + '/team' + selected);
+    return start(req, res, boardUrl + '/team' + selected, settings());
   });
-  app.get('/auth/callback', sessions, (req, res) => callback(req, res));
+  app.get('/auth/callback', sessions, (req, res) => callback(req, res, settings()));
   app.post('/auth/logout', sessions, signedIn, checkCsrf, async (req, res) => {
     const config = settings();
     await sessionCall(req, 'destroy');
@@ -246,8 +246,8 @@ function registerStaffAuth(app) {
   app.get('/admin/auth/start', (req, res, next) => {
     if (req.query.app === 'field') return res.redirect(fieldLoginUrl);
     next();
-  }, staffSessions, (req, res) => start(req, res, '/admin', true));
-  app.get('/admin/auth/callback', staffSessions, (req, res) => callback(req, res, true));
+  }, staffSessions, (req, res) => start(req, res, '/admin', settings(true), true));
+  app.get('/admin/auth/callback', staffSessions, (req, res) => callback(req, res, settings(true), 'portal.read'));
   app.post('/admin/logout', staffSessions, checkCsrf, async (req, res) => {
     const config = settings(true);
     await sessionCall(req, 'destroy');
@@ -259,15 +259,31 @@ function registerStaffAuth(app) {
   });
 }
 
-async function signOutField(req, res) {
+function fieldPostOrigin(req, _res, next) {
   const config = fieldStaffConfig();
-  await sessionCall(req, 'destroy');
-  res.clearCookie(fieldCookieName, { path: '/field', secure: config.secure, httpOnly: true, sameSite: 'lax' });
-  return res.redirect(303, fieldLoginUrl);
+  if (req.get('Origin') !== config.origin || (config.secure && !req.secure)) {
+    throw httpError(403, 'Open SRCA Field on its secure address and sign in again.');
+  }
+  next();
+}
+
+function registerFieldAuth(app) {
+  app.get(fieldLoginUrl, fieldSessions, (req, res) => start(req, res, fieldAppUrl, fieldStaffConfig(), true));
+  app.get(fieldCallbackPath, fieldSessions, (req, res) => callback(req, res, fieldStaffConfig(), 'visits.create'));
+  app.post(fieldAppUrl + 'logout', fieldPostOrigin, fieldSessions, checkCsrf, async (req, res) => {
+    const config = fieldStaffConfig();
+    await sessionCall(req, 'destroy');
+    res.clearCookie(fieldCookieName, { path: '/field', secure: config.secure, httpOnly: true, sameSite: 'lax' });
+    const url = new URL('/logout', config.domain);
+    url.search = new URLSearchParams({ client_id: config.clientId, logout_uri: config.origin + fieldSignedOutUrl }).toString();
+    // Older installed workspaces expect a same-origin redirect after sign-out.
+    if (req.get('Accept') !== 'application/json') return res.redirect(303, fieldSignedOutUrl);
+    // The workspace clears its offline account before navigating to Cognito.
+    return res.json({ url: url.href });
+  });
 }
 
 module.exports = {
   adminOnly, checkCsrf, registerAuth, registerStaffAuth, sessions, signedIn, staffAccess,
-  fieldAccess, fieldAppUrl, fieldLoginUrl, fieldSessions, fieldStaffConfig, verifyFieldIdentity,
-  findStaff, sessionCall, signOutField,
+  fieldAccess, fieldAppUrl, fieldLoginUrl, fieldSignedOutUrl, fieldPostOrigin, registerFieldAuth,
 };

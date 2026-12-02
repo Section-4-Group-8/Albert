@@ -158,18 +158,18 @@ the KPIs and the CRM placeholder.
 
 ### Field app sign-in
 
-Share **/field** with staff. It opens the installable SRCA Field app on the same
-site. The password and email verification screens stay on the Field routes.
+Share **/field** with staff. It uses the same Cognito managed login and invited
+accounts as the admin portal. Cognito returns staff to `/field/` after sign-in.
 
-In the existing staff Cognito app client, enable username and password sign-in
-(ALLOW_USER_PASSWORD_AUTH). Keep the pool's required email MFA and use generic
-user-existence errors. The Field sign-in uses the same staff user pool and
-site origin, with no additional OAuth callback or sign-out URLs.
+In the existing staff Cognito app client, add
+`<SRCA_SITE_ORIGIN>/field/auth/callback` to **Allowed callback URLs** and
+`<SRCA_SITE_ORIGIN>/field/signed-out` to **Allowed sign-out URLs**. Keep the
+admin URLs and the staff pool's required email MFA. Use the exact origin,
+including the port for local testing (`http://localhost:8080` by default).
 
-Admins, editors, and field staff use their invited accounts. The app requires
-Cognito's email challenge before granting access, checks the active role in
-public.staff_user, and stores the Field session separately in public.site_session.
-Sign-in needs connectivity.
+Admins, editors, and field staff can use Field with a verified email on an
+active staff account. The Field session is stored separately in
+`public.site_session`. Sign-in needs connectivity.
 
 ### Offline visit submission and sync status
 

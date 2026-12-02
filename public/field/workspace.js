@@ -513,10 +513,13 @@
     control.disabled = true;
     try {
       const session = await store.api('session');
-      const response = await fetch('/field/logout',{ method:'POST',body:new URLSearchParams({csrf:session.csrf}) });
-      if (!response.ok || !response.redirected) throw new Error('Sign-out was interrupted.');
+      const response = await fetch('/field/logout',{
+        method:'POST', headers:{ Accept:'application/json' }, body:new URLSearchParams({csrf:session.csrf}),
+      });
+      if (!response.ok) throw new Error('Sign-out was interrupted.');
+      const { url } = await response.json();
       await store.setDevice('owner',null);
-      location.assign('/field/login');
+      location.assign(url);
     } catch { message('Reconnect before signing out.'); control.disabled=false; }
   });
 
