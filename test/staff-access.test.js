@@ -14,6 +14,7 @@ Object.assign(process.env, {
   STAFF_COGNITO_DOMAIN: 'https://staff-test.auth.ap-southeast-2.amazoncognito.com',
   STAFF_COGNITO_ISSUER: 'https://cognito-idp.ap-southeast-2.amazonaws.com/staff-test',
   STAFF_COGNITO_CLIENT_ID: 'staff-test-client',
+  STAFF_INVITATIONS_ENABLED: 'true',
 });
 const sessions = new Map();
 const accounts = new Map();
@@ -95,6 +96,10 @@ require.cache[require.resolve('../cms-data')] = { exports: {
   async unpublish() { calls.push(['cms-unpublish']); },
 } };
 const { registerCmsRoutes } = require('../cms-pages');
+require('../staff-invitations').inviteStaff = async (body, staffId) => {
+  calls.push(['invite', staffId, body.email, body.role]);
+  return 'sent';
+};
 const { registerFieldApp } = require('../field-app');
 const { registerAdminRoutes } = require('../admin-pages');
 const { registerUniversityRoutes } = require('../university-pages');
@@ -177,10 +182,14 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
     assert.match(response.headers.get('cache-control'), /no-store/);
     assert.equal(html.includes('Log a visit'), role !== 'viewer');
     assert.equal(html.includes('href="/admin/kpis"'), role !== 'field_staff');
+    assert.equal(html.includes('href="/admin/staff/invite"'), role === 'admin');
     assert.equal(html.includes('href="/admin/university-projects"'), role !== 'field_staff');
     assert.deepEqual(calls[0], ['list', role === 'field_staff' ? '1' : null]);
     assert.equal((await request('/admin/kpis', who)).status, role === 'field_staff' ? 403 : 200);
     assert.equal((await request('/admin/crm', who)).status, role === 'field_staff' ? 403 : 200);
+    const invite = await request('/admin/staff/invite', who);
+    assert.equal(invite.status, role === 'admin' ? 200 : 403);
+    if (role === 'admin') assert.match(await invite.text(), /Send invitation/);
     assert.equal((await request('/admin/visits/new', who)).status, role === 'viewer' ? 403 : 200);
     const detail = await request('/admin/visits/' + visitId, who);
     assert.equal(detail.status, 200);
@@ -196,12 +205,15 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
       ['/admin/university-projects/1/review', role === 'admin', 'university-review'],
       ['/admin/university-projects/1/milestones/1/accept', role === 'admin', 'university-accept'],
       ['/admin/university-projects/1/milestones/1/release', role === 'admin', 'university-release'],
+      ['/admin/staff/invite', role === 'admin', 'invite'],
     ]) {
       calls.length = 0;
-      const response = await request(url, who, 'POST', { csrf: 'test-csrf', role: 'admin', staff_id: '999' });
+      const response = await request(url, who, 'POST',
+        { csrf: 'test-csrf', email: 'invitee@example.test', role: 'admin', staff_id: '999' });
       assert.equal(response.status, allowed ? 303 : 403, url);
       assert.equal(calls.some(c => c[0] === action), allowed, url);
       if (allowed && ['create', 'review', 'withdraw'].includes(action)) assert.deepEqual(calls[0], [action, '1']);
+      if (allowed && action === 'invite') assert.deepEqual(calls[0], ['invite', '1', 'invitee@example.test', 'admin']);
     }
   });
   test(`${role}: university read access never renders unauthorized write forms`, async () => {
@@ -230,7 +242,7 @@ test('valid roles still require CSRF for every protected write route', async () 
   const who = actor('admin');
   for (const url of ['/admin/visits', `/admin/visits/${visitId}/review`,
     `/admin/visits/${visitId}/photos/${photoId}/withdraw`, '/admin/university-projects/1/review',
-    '/admin/university-projects/1/milestones/1/accept', '/admin/university-projects/1/milestones/1/release']) {
+    '/admin/university-projects/1/milestones/1/accept', '/admin/university-projects/1/milestones/1/release', '/admin/staff/invite']) {
     calls.length = 0;
     assert.equal((await request(url, who, 'POST', { csrf: 'forged' })).status, 403);
     assert.equal(calls.length, 0);

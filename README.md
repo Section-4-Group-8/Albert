@@ -6,9 +6,9 @@ Express site for Solomon Rise & Care Association. Run `npm start` and open
 ## Database setup
 
 Run the SQL as the database owner. For a new database, apply `database/schema.sql`
-first. Then apply `database/site-integration.sql`, `database/admin-visits.sql`, and
-`database/seed.sql` in that order. For an existing RDS setup with site integration
-already applied, run `database/admin-visits.sql`. Use a login with
+first. Then apply `database/site-integration.sql`, `database/admin-visits.sql`,
+`database/staff-invitations.sql`, and `database/seed.sql` in that order. On an
+existing database, apply the missing migrations in the same order. Use a login with
 membership in `srca_app_role` for the web server.
 
 Configure these environment variables on the server or in an untracked local
@@ -102,6 +102,44 @@ for the route matrix, test coverage, and remaining deployment checks.
 Before sharing the portal, use a test invitation to confirm initial setup with
 the email verification code, then sign out and confirm that a new sign-in
 requires both the password and another email code.
+
+### Send staff invitations from Albert
+
+An existing admin can open **Invite user** at `/admin/staff/invite`, enter an
+email address, and choose **Admin**, **Staff** (`field_staff`), or **Viewer**.
+Albert creates the PostgreSQL staff record, then asks Cognito to email the
+temporary password. Existing staff records cannot be reassigned through the
+form. If sending fails, retry with the same email and role. Ask the recipient
+to use the latest invitation if an uncertain delivery caused a resend.
+
+1. Apply `database/staff-invitations.sql` as the RDS schema owner after the
+   existing admin visit migration. Bootstrap the first admin using the
+   Cognito and PostgreSQL steps above.
+2. Verify `aws --version` is available to the Beanstalk application on its EC2
+   instances. The Amazon Linux 2023 platform includes the AWS CLI. Grant the
+   Beanstalk **EC2 instance profile role** `cognito-idp:AdminCreateUser` and
+   `cognito-idp:AdminGetUser` on the **staff user pool ARN only**. The app uses
+   the instance role for the AWS calls.
+3. In the staff pool, edit the **Invitation message** template. Keep the
+   `{username}` and `{####}` placeholders and include
+   `https://srca.4-08.is404.net/admin/login` as the link to finish setup.
+4. Set `STAFF_INVITATIONS_ENABLED=true` in Beanstalk and deploy. Send a test
+   invitation and verify that the recipient receives the email, changes the
+   temporary password, completes email MFA, and sees the expected role.
+
+In step 2, use the full ARN from the staff Cognito pool's **Overview** in
+this IAM policy. Attach it to the EC2 instance profile role.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": ["cognito-idp:AdminCreateUser", "cognito-idp:AdminGetUser"],
+    "Resource": "arn:aws:cognito-idp:ap-southeast-2:ACCOUNT_ID:userpool/STAFF_POOL_ID"
+  }]
+}
+```
 
 Visits start as pending. Approval makes the selected visit revision eligible
 for public site views. Rejecting it or returning it to pending removes that

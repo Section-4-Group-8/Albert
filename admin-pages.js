@@ -4,12 +4,15 @@ const { escapeHtml: h, httpError } = require('./site-data');
 const visits = require('./admin-visit-data');
 const { checkCsrf, registerStaffAuth, staffAccess } = require('./project-auth');
 const { can, requirePermission, visitRecorder } = require('./staff-permissions');
+const invitations = require('./staff-invitations');
+const { responseError } = require('./request-errors');
 
 const portal = '/admin';
 const visitList = portal + '/visits';
 const newVisit = visitList + '/new';
 const kpis = portal + '/kpis';
 const crm = portal + '/crm';
+const invite = portal + '/staff/invite';
 const canReview = staff => can(staff, 'visits.review');
 const canCreate = staff => can(staff, 'visits.create');
 const ownOnly = visitRecorder;
@@ -28,6 +31,7 @@ function staffPage(layout, req, title, body, tab) {
     [portal, 'Home'], [visitList, 'Visits'],
     ...(can(staff, 'office.read') ? [[kpis, 'KPIs'], [crm, 'CRM']] : []),
     ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
+    ...(can(staff, 'staff.manage') ? [[invite, 'Invite user']] : []),
   ] : [];
   const navigation = tabs.length ? `<nav class="staff-tabs" aria-label="Staff navigation">
     <ul class="container nav-list">${tabs.map(([url, label]) => `<li><a href="${url}"${url === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul>
@@ -142,6 +146,30 @@ function visitDetails(req, visit) {
     </form>` : ''}`;
 }
 
+function invitationForm(req, error) {
+  const { email = '', role = '' } = req.body || {};
+  const status = req.query.sent === 'yes' ? 'Cognito accepted the invitation. The recipient should check their email.'
+    : req.query.sent === 'already' ? 'An invitation was already sent for this email and role.' : '';
+  return `<section class="staff-panel staff-stack staff-narrow">
+    ${status && !error ? `<p class="staff-notice" role="status">${status}</p>` : ''}
+    ${error ? `<p class="staff-notice" role="alert">${h(error)}</p>` : ''}
+    ${invitations.isEnabled() ? `<form class="staff-stack" method="post" action="${invite}">
+      ${csrf(req)}
+      <div class="staff-field"><label for="invite-email">Email address</label>
+        <input id="invite-email" type="email" name="email" maxlength="128" value="${h(email)}" required></div>
+      <div class="staff-field"><label for="invite-role">Role</label>
+        <select id="invite-role" name="role" aria-describedby="invite-role-help" required>
+          <option value="">Choose a role</option>
+          ${Object.entries(invitations.roles).map(([key, label]) =>
+            `<option value="${key}"${role === key ? ' selected' : ''}>${label}</option>`).join('')}
+        </select>
+        <p id="invite-role-help">Admins manage the portal. Staff log and view their own visits. Viewers have read-only access.</p>
+      </div>
+      <div><button class="button" type="submit">Send invitation</button></div>
+    </form>` : '<p>Staff invitations are disabled in this environment.</p>'}
+  </section>`;
+}
+
 function registerAdminRoutes(app, layout) {
   app.use(portal, (_req, res, next) => {
     res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'no-referrer' });
@@ -172,6 +200,18 @@ function registerAdminRoutes(app, layout) {
       <p><a href="${visitList}">View all ${ownOnly(req.staff) ? 'my ' : ''}visits</a></p>
       ${pending.length ? `<ul>${pending.map(row => `<li><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a> · ${h(date(row.observed_on))}</li>`).join('')}</ul>` : '<p>No visits are awaiting review.</p>'}
       ${can(req.staff, 'university.read') ? '<p><a href="/admin/university-projects">University projects</a></p>' : ''}`, portal);
+  });
+  app.get(invite, staffAccess, requirePermission('staff.manage'), (req, res) =>
+    send(req, res, 'Invite user', invitationForm(req), invite));
+  app.post(invite, staffAccess, requirePermission('staff.manage'), checkCsrf, async (req, res) => {
+    try {
+      const result = await invitations.inviteStaff(req.body, req.staff.staff_id);
+      res.redirect(303, invite + '?sent=' + (result === 'sent' ? 'yes' : 'already'));
+    } catch (error) {
+      const { status, message } = responseError(error);
+      if (status === 500) throw error;
+      send(req, res.status(status), 'Invite user', invitationForm(req, message), invite);
+    }
   });
   app.get(visitList, staffAccess, async (req, res) => {
     const status = typeof req.query.status === 'string' && Object.hasOwn(visits.visitStatuses, req.query.status) ? req.query.status : null;
