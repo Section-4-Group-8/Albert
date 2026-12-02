@@ -13,6 +13,7 @@ const { registerAdminRoutes, staffPage } = require('./admin-pages');
 const { logServerError, responseError } = require('./request-errors');
 const { registerCmsRoutes } = require('./cms-pages');
 const { registerAiTriage } = require('./ai-triage-pages');
+const { registerAiReplyRoutes } = require('./ai-reply-pages');
 const { registerFieldApp } = require('./field-app');
 const { parseContact } = require('./contact-content');
 
@@ -214,6 +215,7 @@ registerAdminRoutes(app, layout);
 registerFieldApp(app, { readView, layout });
 registerCmsRoutes(app, layout, renderCmsPage);
 registerAiTriage(app, layout);
+registerAiReplyRoutes(app, layout);
 registerUniversityRoutes(app, { readView, renderPage });
 
 app.use((_req, _res, next) => next(httpError(404, 'Page not found.')));

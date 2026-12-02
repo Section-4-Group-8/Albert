@@ -87,21 +87,24 @@ async function read(id) {
     ORDER BY d.draft_id DESC LIMIT 10`, [id])).rows;
   return { inquiry, owners: await owners(), runs, enabled: config().enabled };
 }
-async function generate(id, body, actor, opts = {}) {
-  const summary = screenedSummary(body);
-  if (!config(opts.env).enabled) throw httpError(503, 'AI is not enabled. Continue classifying inquiries manually in CRM.');
-  const before = await source(id);
-  const candidates = await owners();
+async function reserveAttempt(id, actor, env) {
   // Reserve a conservative maximum per call, including failed calls. Atomic and
   // durable across instances/restarts. No automatic retry or refunds.
   await transaction(async client => {
     await client.query("SELECT pg_advisory_xact_lock(hashtext('srca-ai-budget-v1'))");
     const { rows: [usage] } = await client.query(`SELECT count(*)::int AS total,
       count(*) FILTER (WHERE actor_id=$1 AND created_at>now()-interval '1 hour')::int AS recent FROM public.ai_triage_attempt`, [actor]);
-    const budget = config(opts.env).budget;
+    const budget = config(env).budget;
     if ((usage.total + 1) * 0.01 > budget || usage.recent >= 5) throw httpError(429, 'AI request limit reached. Continue using manual CRM classification.');
     await client.query('INSERT INTO public.ai_triage_attempt(inquiry_id,actor_id) VALUES($1,$2)', [id, actor]);
   });
+}
+async function generate(id, body, actor, opts = {}) {
+  const summary = screenedSummary(body);
+  if (!config(opts.env).enabled) throw httpError(503, 'AI is not enabled. Continue classifying inquiries manually in CRM.');
+  const before = await source(id);
+  const candidates = await owners();
+  await reserveAttempt(id, actor, opts.env);
   const result = await classify(summary, candidates, opts);
   return transaction(async client => {
     if (fingerprint(await source(id, client, true)) !== fingerprint(before)) throw httpError(409, 'Inquiry changed while AI was working. Review it again.');
@@ -140,4 +143,4 @@ async function review(id, draftId, body, actor) {
       VALUES($1,$2,'ai_draft',$3,$4)`, [actor, 'ai.triage.' + decision, draftId, { decision }]);
   });
 }
-module.exports = { MODEL, values, validate, screenedSummary, config, classify, owners, source, fingerprint, read, generate, review };
+module.exports = { MODEL, values, validate, screenedSummary, config, classify, owners, source, fingerprint, read, generate, review, reserveAttempt };

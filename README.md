@@ -242,3 +242,17 @@ in CRM. It uses a staff-approved anonymized summary and records suggestions and
 human overrides without changing the original inquiry or sending email. Gemini
 calls are disabled until a server-side key and an approved budget are configured.
 See [classification setup, privacy, limits and evaluation](docs/ai-inquiry-classification.md).
+
+## AI reply drafts
+
+From a CRM inquiry, choose **AI draft replies for staff review**. An administrator
+provides privacy-reviewed, anonymized instructions; Gemini suggests a first
+reply. Staff can edit the subject/message and approve or reject it. Only an
+approved, current draft can be prepared for the staff member's email application.
+Sending happens there; the website does not send the reply or mark it answered.
+The existing classification workflow is unchanged.
+
+Status: implemented and tested locally; **not deployed**. Before deployment, apply
+the additive [reply migration](database/ai-replies.sql) after the existing triage
+migration. Replies share the existing Gemini key, feature flag, total allowance,
+and hourly request limit. See [reply workflow and handoff](docs/ai-draft-replies.md).
