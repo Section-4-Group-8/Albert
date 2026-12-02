@@ -1,17 +1,14 @@
-<main id="main-content" class="project-board" tabindex="-1" data-project-review>
+<main id="main-content" class="project-board" tabindex="-1">
   <section class="hero">
     <div class="container">
-      <p class="eyebrow">Reviewer demo</p>
       <h1>University project review</h1>
       <p class="project-intro">Score applications, record decisions, and review milestone reports.</p>
-      <p class="project-notice">Demo. This screen shows fictional applications saved in this browser. It simulates funding releases.</p>
-      <a class="text-link" href="/university-projects">Back to the university project board</a>
+      <a class="text-link" href="/university-projects">University project board</a>
     </div>
   </section>
   <section class="container section-spacing">
+    {{signOut}}
     <h2>Applications</h2>
-    <p class="project-status" role="status"></p>
-    <div id="project-records"></div>
-    <noscript><p>Enable JavaScript to review demo applications.</p></noscript>
+    <div id="project-records">{{applicationRecords}}</div>
   </section>
 </main>
