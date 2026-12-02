@@ -6,7 +6,7 @@ const inquiries = require('./admin-inquiries');
 const { checkCsrf, registerStaffAuth, staffAccess } = require('./project-auth');
 const { can, requirePermission, visitRecorder } = require('./staff-permissions');
 const invitations = require('./staff-invitations');
-const { responseError } = require('./request-errors');
+const { logServerError, responseError } = require('./request-errors');
 const { registerCrmRoutes } = require('./crm');
 
 const portal = '/admin';
@@ -140,7 +140,7 @@ function overdueInquiries(rows) {
       ${rows.map(row => `<tr><td>${h(row.name)}<br><span>${h(row.email)}</span>${row.organization_name ? `<br>${h(row.organization_name)}` : ''}</td>
         <td>${h(row.inquiry_type.replaceAll('_', ' '))}</td>
         <td><time datetime="${h(row.received_on)}">${h(date(row.received_on))}</time></td>
-        <td><time datetime="${h(String(row.due_on).slice(0, 10))}">${h(date(String(row.due_on).slice(0, 10)))}</time></td>
+        <td><time datetime="${h(row.due_on)}">${h(date(row.due_on))}</time></td>
         <td>${h(row.owner_email || 'Unassigned')}</td></tr>`).join('')}
     </tbody></table></div>`;
 }
@@ -261,14 +261,22 @@ function registerAdminRoutes(app, layout) {
     </section>`));
   app.get(portal, staffAccess, async (req, res) => {
     const pending = (await visits.listVisits(ownOnly(req.staff), 'pending', null)).slice(0, 5);
-    const overdue = can(req.staff, 'inquiries.read')
-      ? await inquiries.listOverdue(req.staff.role === 'admin' ? null : req.staff.staff_id)
-      : [];
+    const showInquiries = can(req.staff, 'inquiries.read');
+    let overdue = '';
+    if (showInquiries) {
+      try {
+        const rows = await inquiries.listOverdue(req.staff.role === 'admin' ? null : req.staff.staff_id);
+        overdue = overdueInquiries(rows.slice(0, 5));
+      } catch (error) {
+        logServerError(error, 'Staff dashboard inquiry summary failed:');
+        overdue = '<p>The overdue inquiry summary is temporarily unavailable.</p>';
+      }
+    }
     send(req, res, 'Staff portal', `<div class="staff-heading"><h2>${ownOnly(req.staff) ? 'My pending visits' : 'Pending visits'}</h2>${createLink(req)}</div>
       <p><a href="${visitList}">View all ${ownOnly(req.staff) ? 'my ' : ''}visits</a></p>
       ${pending.length ? `<ul>${pending.map(row => `<li><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a> · ${h(date(row.observed_on))}</li>`).join('')}</ul>` : '<p>No visits are awaiting review.</p>'}
-      ${can(req.staff, 'inquiries.read') ? `<section class="staff-stack"><div class="staff-heading"><h2>Inquiries needing a response</h2><a href="${followUp}">View all overdue inquiries</a></div>
-        <p>Flagged when five full business days have passed without a staff reply.</p>${overdueInquiries(overdue.slice(0, 5))}</section>` : ''}
+      ${showInquiries ? `<section class="staff-stack"><div class="staff-heading"><h2>Inquiries needing a response</h2><a href="${followUp}">View all overdue inquiries</a></div>
+        <p>Flagged when five full business days have passed without a staff reply.</p>${overdue}</section>` : ''}
       ${can(req.staff, 'university.read') ? '<p><a href="/admin/university-projects">University projects</a></p>' : ''}`, portal);
   });
   app.get(followUp, staffAccess, requirePermission('inquiries.read'), async (req, res) => {

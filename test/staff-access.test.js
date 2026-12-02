@@ -95,9 +95,11 @@ require.cache[require.resolve('../cms-data')] = { exports: {
   async publish() { calls.push(['cms-publish']); },
   async unpublish() { calls.push(['cms-unpublish']); },
 } };
-require('../admin-inquiries').listOverdue = async owner => {
+const inquiryData = require('../admin-inquiries');
+inquiryData.listOverdue = async owner => {
   calls.push(['overdue', owner]);
-  return [];
+  return [{ name: 'Test contact', inquiry_type: 'university',
+    received_on: '2026-11-19', due_on: '2026-11-26' }];
 };
 const { registerCmsRoutes } = require('../cms-pages');
 require('../staff-invitations').inviteStaff = async (body, staffId) => {
@@ -200,6 +202,15 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
     assert.deepEqual(calls[0], ['list', role === 'field_staff' ? '1' : null]);
     const overdue = role === 'admin' ? [['overdue', null]] : role === 'editor' ? [['overdue', '1']] : [];
     assert.deepEqual(calls.filter(call => call[0] === 'overdue'), overdue);
+    const followUp = await request('/admin/inquiries', who);
+    assert.equal(followUp.status, overdue.length ? 200 : 403);
+    if (overdue.length) {
+      for (const page of [html, await followUp.text()]) {
+        assert.match(page, /Test contact/);
+        assert.match(page, /datetime="2026-11-19"/);
+        assert.match(page, /datetime="2026-11-26"/);
+      }
+    }
     assert.equal((await request('/admin/kpis', who)).status, role === 'field_staff' ? 403 : 200);
     assert.equal(html.includes('href="/admin/crm"'), role === 'admin');
     const crm = await request('/admin/crm', who);
@@ -258,6 +269,17 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
     applicationStatus = 'submitted';
   });
 }
+
+test('staff home stays available if the inquiry query fails', async t => {
+  t.mock.method(inquiryData, 'listOverdue', async () => {
+    throw Object.assign(new Error('Inquiry query failed'), { code: '42501' });
+  });
+  const response = await request('/admin', actor('admin'));
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /Pending visits/);
+  assert.match(html, /The overdue inquiry summary is temporarily unavailable/);
+});
 
 test('field staff cannot read another recorder’s visits or photos by changing the URL', async () => {
   const who = actor('field_staff', { staff_id: '2' });

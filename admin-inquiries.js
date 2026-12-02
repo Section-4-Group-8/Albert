@@ -5,17 +5,21 @@ const { getPool } = require('./db');
 async function listOverdue(ownerId) {
   const { rows } = await getPool().query(`
     SELECT i.inquiry_id, i.inquiry_type, i.submitted_at,
-           (i.submitted_at AT TIME ZONE 'Pacific/Guadalcanal')::date AS received_on,
-           due.due_on, c.name, c.email_display AS email,
+           to_char(receipt.received_on, 'YYYY-MM-DD') AS received_on,
+           to_char(due.due_on, 'YYYY-MM-DD') AS due_on,
+           c.name, c.email_display AS email,
            r.organization_name, r.status, owner.email_display AS owner_email
     FROM public.inquiry i
     JOIN public.contact c USING (contact_id)
     JOIN public.crm_record r USING (crm_record_id)
     LEFT JOIN public.staff_user owner ON owner.staff_id = r.owner_id
     CROSS JOIN LATERAL (
-      SELECT max((i.submitted_at AT TIME ZONE 'Pacific/Guadalcanal')::date + d.n)::date AS due_on
+      SELECT (i.submitted_at AT TIME ZONE 'Pacific/Guadalcanal')::date AS received_on
+    ) receipt
+    CROSS JOIN LATERAL (
+      SELECT max(receipt.received_on + d.n) AS due_on
       FROM generate_series(1, 7) AS d(n)
-      WHERE extract(isodow FROM (i.submitted_at AT TIME ZONE 'Pacific/Guadalcanal')::date + d.n) < 6
+      WHERE extract(isodow FROM receipt.received_on + d.n) < 6
     ) due
     WHERE r.status <> 'closed'
       AND ($1::bigint IS NULL OR r.owner_id = $1)
