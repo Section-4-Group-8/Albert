@@ -1,7 +1,7 @@
 importScripts('/field/storage.js');
-const version = 'srca-field-shell-v3';
+const version = 'srca-field-shell-v4';
 const assets = ['/field/shell.html','/field/workspace.css','/field/workspace.js','/field/storage.js',
-  '/field/consent.js','/assets/icon-192.png'];
+  '/field/consent.js','/assets/icon-32.png','/assets/icon-192.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(version).then(cache => cache.addAll(assets)).then(() => self.skipWaiting()));
 });
