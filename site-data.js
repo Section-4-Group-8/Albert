@@ -111,10 +111,16 @@ function documents(section) {
   return paragraphs(section.content) + (links ? `<ul>${links}</ul>` : '');
 }
 
-function applySections(html, sections, renderers = {}) {
+function applySections(html, sections, renderers = {}, decorate) {
   return html.replace(/<!--cms:([\w-]+)-->([\s\S]*?)<!--\/cms-->/g, (_, key, original) => {
     const section = sections.get(key);
-    return section ? (Object.hasOwn(renderers, key) ? renderers[key] : sectionMarkup)(section) : original;
+    let rendered = original;
+    if (section) {
+      rendered = Object.hasOwn(renderers, key) ? renderers[key](section) : sectionMarkup(section);
+      const paragraph = original.match(/^\s*<p(\s[^>]*)>(?:(?!<\/p>)[\s\S])*<\/p>\s*$/i);
+      if (paragraph && !Object.hasOwn(renderers, key)) rendered = rendered.replace(/^<p>/, () => '<p' + paragraph[1] + '>');
+    }
+    return decorate ? decorate(key, rendered) : rendered;
   });
 }
 

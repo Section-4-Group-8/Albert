@@ -124,6 +124,24 @@ test('local PostgreSQL CMS lifecycle, consent, concurrency, and restricted-role 
       await assert.rejects(cms.saveDraft('home', 'invented-section', body('0', 'No'), '2'), { status: 404 });
       assert.ok((await rows("SELECT count(*)::int AS n FROM audit_event WHERE action LIKE 'content_%'"))[0].n >= 10);
     });
+    await t.test('page drafting and publishing are atomic across sections', async () => {
+      const page = (await cms.listPages()).find(item => item.slug === 'about');
+      const changes = [
+        { key: 'intro', latest: '0', published: '0', content: 'Page introduction' },
+        { key: 'history', latest: '0', published: '0', content: 'Page history' },
+      ];
+      await assert.rejects(cms.savePage(page, [changes[0], { ...changes[1], content: '' }], '2'), { status: 400 });
+      assert.ok((await cms.readPage(page)).every(model => !model.selected));
+      assert.equal(await cms.savePage(page, changes, '2'), 2);
+      assert.equal((await publishedSections('about')).size, 0);
+      const versions = (await cms.readPage(page)).filter(model => model.selected).map(model => ({
+        key: model.section.key, latest: model.latestId, published: model.publishedId,
+      }));
+      await assert.rejects(cms.publishPage(page, [versions[0], { ...versions[1], published: '999999' }], '2'), { status: 409 });
+      assert.equal((await publishedSections('about')).size, 0);
+      assert.equal(await cms.publishPage(page, versions, '1'), 2);
+      assert.equal((await publishedSections('about')).get('history').content, 'Page history');
+    });
     await t.test('published business copy is used by both cards and the business page', async () => {
       const { cards, renderProfile } = require('../business-profiles');
       const id = await cms.saveDraft('business-1', 'profile', body('0', 'CMS business copy'), '2');

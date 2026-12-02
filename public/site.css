@@ -63,6 +63,16 @@ button { font: inherit; }
 }
 .skip-link:focus { transform: translateY(0); }
 
+.header-links {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-top: 8px;
+  font-size: .875rem;
+}
+
 .header-layout {
   display: flex;
   align-items: center;

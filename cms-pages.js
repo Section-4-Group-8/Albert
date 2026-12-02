@@ -4,6 +4,7 @@ const { staffPage } = require('./admin-pages');
 const { escapeHtml: h, documents, photos, sectionMarkup } = require('./site-data');
 const { parseContact } = require('./contact-content');
 const data = require('./cms-data');
+const { registerCmsWorkspace } = require('./cms-workspace');
 
 const root = '/admin/content';
 const csrf = req => `<input type="hidden" name="csrf" value="${h(req.session.csrf)}">`;
@@ -79,19 +80,12 @@ function detail(req, model, library, error) {
       For a business description, the business may disappear from public listings if it has no published field records.</p>
       <form method="post" action="${route(model)}/unpublish">${tokens}<button class="button" type="submit">Unpublish section</button></form></section>` : ''}`;
 }
-function registerCmsRoutes(app, layout) {
+function registerCmsRoutes(app, layout, renderPreview) {
   const read = [staffAccess, requirePermission('content.read')];
   const write = [staffAccess, requirePermission('content.edit'), checkCsrf];
   const publish = [staffAccess, requirePermission('content.publish'), checkCsrf];
   const send = (req, res, title, body) => res.send(staffPage(layout, req, title, body, root));
-  app.get(root, ...read, async (req, res) => {
-    const pages = await data.listPages();
-    send(req, res, 'Website content', `<p>Edit sections, save drafts, and review version history. Only published versions appear on the public website.</p>
-      <p>Contact details are shared between the Contact and About pages. Field-result totals continue to come from approved field data.</p>
-      ${pages.map(p => `<section class="staff-panel staff-stack"><h2>${h(p.title)}</h2><ul>${p.sections.map(s => `<li>
-        <a href="${root}/${encodeURIComponent(p.slug)}/${encodeURIComponent(s.key)}">${h(s.title)}</a> — ${h(versionLabel(s.latest))}
-        ${s.published ? ` · live version ${h(s.published.version_number)}` : ' · original website content is live'}</li>`).join('')}</ul></section>`).join('')}`);
-  });
+  registerCmsWorkspace(app, layout, renderPreview);
   app.get(root + '/:slug/:key', ...read, async (req, res) => {
     const model = await data.readSection(req.params.slug, req.params.key, req.query.version || null);
     const library = can(req.staff, 'content.edit') ? await data.mediaLibrary(model.assets.map(a => a.item_id)) : [];

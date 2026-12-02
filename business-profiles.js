@@ -39,8 +39,8 @@ async function cards() {
   }).join('');
 }
 
-async function renderProfile(template, profile) {
-  const sections = await publishedSections('business-' + profile.initiative_id);
+async function renderProfile(template, profile, preview) {
+  const sections = preview?.sections ?? await publishedSections('business-' + profile.initiative_id);
   const team = sections.get('people');
   const description = sections.get('profile')?.content ?? profile.description;
   const progress = sections.get('progress')?.content ?? profile.sustainability_progress;
@@ -57,6 +57,11 @@ async function renderProfile(template, profile) {
     progress: sections.has('progress') ? sectionMarkup(sections.get('progress'))
       : progress ? paragraphs(progress) : '<p>Progress has yet to be published.</p>',
   };
+  if (preview) {
+    for (const [slot, key] of Object.entries({ description: 'profile', progress: 'progress', team: 'people', gallery: 'gallery' })) {
+      values[slot] = preview.decorate(key, values[slot]);
+    }
+  }
   return template.replace(/{{(\w+)}}/g, (_, key) => values[key] ?? '');
 }
 

@@ -95,6 +95,10 @@ require.cache[require.resolve('../cms-data')] = { exports: {
   async publish() { calls.push(['cms-publish']); },
   async unpublish() { calls.push(['cms-unpublish']); },
 } };
+require('../admin-inquiries').listOverdue = async owner => {
+  calls.push(['overdue', owner]);
+  return [];
+};
 const { registerCmsRoutes } = require('../cms-pages');
 require('../staff-invitations').inviteStaff = async (body, staffId) => {
   calls.push(['invite', staffId, body.email, body.role]);
@@ -195,6 +199,8 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
     assert.equal(html.includes('href="/admin/staff/invite"'), role === 'admin');
     assert.equal(html.includes('href="/admin/university-projects"'), role !== 'field_staff');
     assert.deepEqual(calls[0], ['list', role === 'field_staff' ? '1' : null]);
+    const overdue = role === 'admin' ? [['overdue', null]] : role === 'editor' ? [['overdue', '1']] : [];
+    assert.deepEqual(calls.filter(call => call[0] === 'overdue'), overdue);
     assert.equal((await request('/admin/kpis', who)).status, role === 'field_staff' ? 403 : 200);
     assert.equal(html.includes('href="/admin/crm"'), role === 'admin');
     const crm = await request('/admin/crm', who);
