@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const { urlencoded } = require('express');
+const { json, urlencoded } = require('express');
 const { escapeHtml: h, httpError } = require('./site-data');
 const visits = require('./admin-visit-data');
 const { checkCsrf, registerStaffAuth, staffAccess } = require('./project-auth');
@@ -80,7 +80,7 @@ function visitForm(req, options, error) {
   if (!options.initiatives.length || !options.pillars.length) {
     return '<p>Add projects or businesses and pillars to the database before logging a visit.</p>';
   }
-  return `<form id="staff-visit-form" class="staff-panel staff-stack staff-narrow" method="post" action="${visitList}">
+  return `<form id="staff-visit-form" class="staff-panel staff-stack staff-narrow" method="post" action="${visitList}" data-recorder-id="${h(req.staff.staff_id)}">
     ${error ? `<p class="staff-notice" role="alert">${h(error)}${body.photos ? ' Attach the photos and enter their consent details again.' : ''}</p>` : ''}
     ${csrf(req)}<input type="hidden" name="entry_id" value="${h(visits.isVisitId(body.entry_id) ? body.entry_id : randomUUID())}">
     <div class="staff-field"><label for="initiative">Project or business (required)</label>
@@ -110,8 +110,14 @@ function visitForm(req, options, error) {
       <p id="visit-photo-status" class="staff-notice" role="status" hidden></p>
       <input id="visit-photo-data" type="hidden" name="photos">
     </div>
-    <div class="staff-actions"><button class="button" type="submit">Submit for review</button><a href="${visitList}">Cancel</a></div>
-  </form><script src="/admin-visit.js" defer></script>`;
+    <section class="staff-panel staff-stack" aria-labelledby="visit-sync-heading">
+      <h2 id="visit-sync-heading">Submission status</h2>
+      <p id="visit-sync-message" class="staff-notice" role="status" aria-live="polite">Unsent entries are saved on this device until SRCA confirms receipt. Protect this device; queued photos and consent details remain here until they sync.</p>
+      <ul id="visit-sync-list"></ul>
+    </section>
+    <p id="visit-submit-error" class="staff-notice" role="alert" hidden></p>
+    <div class="staff-actions"><button class="button" type="submit">Save visit</button><a href="${visitList}">Cancel</a></div>
+  </form><script src="/admin-visit.js" defer></script><script src="/admin-visit-sync.js" defer></script>`;
 }
 
 function metricFacts(visit) {
@@ -271,6 +277,22 @@ function registerAdminRoutes(app, layout) {
       if (error.status !== 400 && error.status !== 404) throw error;
       res.status(400);
       send(req, res, 'Log a visit', visitForm(req, await visits.visitOptions(), error.message), visitList);
+    }
+  });
+  app.get(portal + '/api/visits/session', staffAccess, requireCreator, (req, res) => {
+    res.set('Cache-Control', 'no-store').json({
+      csrf: req.session.csrf,
+      recorderId: String(req.staff.staff_id),
+    });
+  });
+  app.post(portal + '/api/visits/sync', staffAccess, requireCreator, json({ limit: '2mb' }), checkCsrf, async (req, res) => {
+    try {
+      const id = await visits.saveVisit(req.body || {}, req.staff.staff_id);
+      res.set('Cache-Control', 'no-store').json({ entry_id: id, received: true });
+    } catch (error) {
+      const { status, message } = responseError(error);
+      if (status >= 500) throw error;
+      res.status(status).json({ error: message });
     }
   });
   app.get(visitList + '/:id', staffAccess, async (req, res) => {

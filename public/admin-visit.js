@@ -123,6 +123,7 @@ photoInput.addEventListener('change', () => {
 });
 
 clearPhotos.addEventListener('click', () => {
+  photoData.value = '';
   photoInput.value = '';
   photoInput.dispatchEvent(new Event('change'));
   photoInput.focus();
@@ -154,38 +155,43 @@ async function compressedJpeg(file) {
 
 document.getElementById('staff-photos').hidden = false;
 visitForm.addEventListener('submit', async event => {
-  if (!photoInput.files.length) return;
   event.preventDefault();
   const submit = visitForm.querySelector('button[type="submit"]');
+  const error = document.getElementById('visit-submit-error');
   if (submit.disabled) return;
   submit.disabled = true;
   photoInput.disabled = true;
   clearPhotos.disabled = true;
-  showPhotoStatus('Preparing photos…');
+  error.hidden = true;
+  error.textContent = '';
   try {
-    const photos = [];
-    const files = Array.from(photoInput.files);
-    for (const [index, file] of files.entries()) {
-      const fields = photoDetails.children[index];
-      const value = name => fields.querySelector('[data-' + name + ']').value;
-      const people = Array.from(fields.querySelectorAll('.staff-consent'), person => {
-        const field = name => person.querySelector('[data-consent="' + name + '"]');
-        return {
-          subject: field('subject').value, giver: field('giver').value, minor: field('minor').checked,
-          role: field('role').value, granted: field('granted').value,
-        };
-      });
-      photos.push({
-        jpeg: await compressedJpeg(file), people, alt: value('alt'),
-        identifiable: value('identifiable') === 'yes', confirmed: fields.querySelector('[data-confirmed]').checked,
-      });
+    if (photoInput.files.length) {
+      showPhotoStatus('Preparing photos…');
+      const photos = [];
+      const files = Array.from(photoInput.files);
+      for (const [index, file] of files.entries()) {
+        const fields = photoDetails.children[index];
+        const value = name => fields.querySelector('[data-' + name + ']').value;
+        const people = Array.from(fields.querySelectorAll('.staff-consent'), person => {
+          const field = name => person.querySelector('[data-consent="' + name + '"]');
+          return {
+            subject: field('subject').value, giver: field('giver').value, minor: field('minor').checked,
+            role: field('role').value, granted: field('granted').value,
+          };
+        });
+        photos.push({
+          jpeg: await compressedJpeg(file), people, alt: value('alt'),
+          identifiable: value('identifiable') === 'yes', confirmed: fields.querySelector('[data-confirmed]').checked,
+        });
+      }
+      photoData.value = JSON.stringify(photos);
     }
-    photoData.value = JSON.stringify(photos);
-    showPhotoStatus('Submitting visit…');
-    HTMLFormElement.prototype.submit.call(visitForm);
-  } catch {
-    photoData.value = '';
-    showPhotoStatus('A photo could not be prepared. Try a smaller JPEG or PNG.');
+    await window.queueVisitFromForm();
+  } catch (cause) {
+    error.textContent = cause?.message || 'This visit could not be saved on this device. Keep the form open and try again.';
+    error.hidden = false;
+    showPhotoStatus('');
+  } finally {
     submit.disabled = false;
     photoInput.disabled = false;
     clearPhotos.disabled = false;

@@ -169,38 +169,18 @@ Cognito's email challenge before granting access, checks the active role in
 public.staff_user, and stores the Field session separately in public.site_session.
 Sign-in needs connectivity.
 
-### Offline field entries
+### Offline visit submission and sync status
 
-Apply `database/field-offline.sql` after `database/admin-visits.sql` before deploying
-this version. On a phone, sign in over HTTPS and open the Field dashboard once
-while connected so the app can save its files and project lists. Use the same
-device and staff account when reconnecting. Wait until entries show their sync
-status before clearing browser data or removing the app.
-
-The separate New entry page supports visits, people served, and monthly business
-measures in SBD. Enter GPS coordinates manually when the phone cannot obtain a
-location. Photos are resized to JPEG and capped at 250 KB each, with up to three
-per entry. Each identifiable person needs signed permission. The app accepts a
-touch signature or a typed name, and a parent or guardian must sign for a child.
-Confirm the permission wording with SRCA before collecting real signatures.
-
-Saved entries are queued in the phone's browser storage. They sync when the
-connection returns. When the browser supports Background Sync, it can send while
-the app is in the background. Otherwise, open or keep the app open when
-reconnecting. The server accepts retryable photo parts and uses stable revision
-IDs so a retry does not create a second visit. Unsynced entries and signatures
-remain on the device until they are uploaded.
-
-Review all entries under **Admin → Visits**. If two versions were edited from the
-same earlier revision, open the entry and compare **Conflicting offline edits**.
-Choosing a version does not publish it. Approve that version to include it in
-the site's dated public results and map. Signatures and consent names are visible
-to authorized reviewers and are not part of the public views.
-
-Test on a phone before launch: open the dashboard online, switch on airplane
-mode, save ten entries with test photos and consent, close and reopen the app,
-then reconnect. Confirm each entry arrives in Visits once and its photo opens
-while it is pending.
+The visit form saves a submitted entry to this browser's IndexedDB before trying
+to send it to the server. While the form page is open, it retries queued entries
+when connectivity returns. The queue is scoped to the signed-in staff account;
+the server reuses the entry UUID as an idempotency key, so retrying a submission
+does not create a duplicate visit. The form shows visits waiting on this device
+and receipts confirmed by SRCA. Unsent photos, notes, and consent details remain
+in local browser storage until the server confirms receipt; use a screen-locked
+device and do not clear its browser data before syncing. If the page was closed
+while offline, reopen it when online to resume syncing. Conflict resolution for
+edits to an existing entry is a separate feature.
 
 ## Published content
 
