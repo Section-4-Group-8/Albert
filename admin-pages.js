@@ -13,7 +13,6 @@ const portal = '/admin';
 const visitList = portal + '/visits';
 const newVisit = visitList + '/new';
 const kpis = portal + '/kpis';
-const followUp = portal + '/inquiries';
 const crm = portal + '/crm';
 const invite = portal + '/staff/invite';
 const canReview = staff => can(staff, 'visits.review');
@@ -33,7 +32,6 @@ function staffPage(layout, req, title, body, tab, assets = '') {
   const tabs = staff ? [
     [portal, 'Home'], [visitList, 'Visits'],
     ...(can(staff, 'office.read') ? [[kpis, 'KPIs']] : []),
-    ...(can(staff, 'inquiries.read') ? [[followUp, 'Inquiry follow-up']] : []),
     ...(can(staff, 'crm.manage') ? [[crm, 'CRM']] : []),
     ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
     ...(can(staff, 'staff.manage') ? [[invite, 'Invite user']] : []),
@@ -52,7 +50,8 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     <div class="container staff-content">${body}</div></main>`;
   const values = {
     title: h(title) + ' | SRCA Staff', description: 'SRCA staff portal',
-    head: '<meta name="robots" content="noindex, nofollow"><link rel="stylesheet" href="/admin.css">' + assets,
+    head: '<meta name="robots" content="noindex, nofollow"><link rel="stylesheet" href="/admin.css">' +
+      '<script src="/admin-table-sort.js" defer></script>' + assets,
     header, main, footer,
   };
   return layout.replace('<body>', '<body class="staff-page">')
@@ -60,18 +59,21 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     .replace(/{{(\w+)}}/g, (_, key) => values[key]);
 }
 
+function visitTable(rows, label = 'Visit records') {
+  return `<div class="staff-table" tabindex="0" role="region" aria-label="${h(label)}">
+    <table><thead><tr><th scope="col">Project or business</th><th scope="col">Date</th>
+      <th scope="col">Site</th><th scope="col">Recorded by</th><th scope="col">Status</th></tr></thead>
+    <tbody>${rows.map(row => `<tr><td><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a></td>
+      <td><time datetime="${h(row.observed_on)}">${h(date(row.observed_on))}</time></td>
+      <td data-sort-value="${h(row.site)}">${h(row.site || '-')}</td><td>${h(row.recorder)}</td><td>${badge(row.status)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
 function listing(rows, status) {
   const options = Object.entries(visits.visitStatuses).map(([value, label]) =>
     `<option value="${value}"${value === status ? ' selected' : ''}>${label}</option>`).join('');
   const lastId = rows[49]?.entry_id;
   const more = rows.length > 50 ? `<p><a href="${visitList}?${h(new URLSearchParams({ ...(status ? { status } : {}), before: lastId }))}">Next page</a></p>` : '';
-  const table = rows.length ? `<div class="staff-table" tabindex="0" role="region" aria-label="Visit records">
-    <table><thead><tr><th scope="col">Project or business</th><th scope="col">Date</th>
-      <th scope="col">Site</th><th scope="col">Recorded by</th><th scope="col">Status</th></tr></thead>
-    <tbody>${rows.slice(0, 50).map(row => `<tr><td><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a></td>
-      <td><time datetime="${h(row.observed_on)}">${h(date(row.observed_on))}</time></td>
-      <td>${h(row.site || '—')}</td><td>${h(row.recorder)}</td><td>${badge(row.status)}</td></tr>`).join('')}</tbody></table></div>`
-    : '<p>No visits match this view.</p>';
+  const table = rows.length ? visitTable(rows.slice(0, 50)) : '<p>No visits match this view.</p>';
   return `<form class="staff-actions" action="${visitList}" method="get">
     <div class="staff-field"><label for="visit-status">Status</label><select id="visit-status" name="status">
       <option value="">All statuses</option>${options}</select></div><button class="button" type="submit">Filter</button>
@@ -137,7 +139,7 @@ function overdueInquiries(rows) {
   return `<div class="staff-table" tabindex="0" role="region" aria-label="Inquiries awaiting a staff response">
     <table><thead><tr><th scope="col">Contact</th><th scope="col">Type</th><th scope="col">Received</th>
       <th scope="col">Response due</th><th scope="col">Assigned to</th></tr></thead><tbody>
-      ${rows.map(row => `<tr><td>${h(row.name)}<br><span>${h(row.email)}</span>${row.organization_name ? `<br>${h(row.organization_name)}` : ''}</td>
+      ${rows.map(row => `<tr><td data-sort-value="${h(row.name)}">${h(row.name)}<br><span>${h(row.email)}</span>${row.organization_name ? `<br>${h(row.organization_name)}` : ''}</td>
         <td>${h(row.inquiry_type.replaceAll('_', ' '))}</td>
         <td><time datetime="${h(row.received_on)}">${h(date(row.received_on))}</time></td>
         <td><time datetime="${h(row.due_on)}">${h(date(row.due_on))}</time></td>
@@ -157,21 +159,32 @@ function signedEvidence(record) {
 function conflictReview(req, visit) {
   if (!canReview(req.staff) || !visit.conflicts?.length) return '';
   return `<section class="staff-panel staff-stack"><h2>Conflicting offline edits</h2>
-    <p>The current version is above. Check each incoming version before choosing. The unselected version stays in the record history.</p>
+    <p>Compare the current and incoming versions side by side. Choose which version to keep; the other stays in the record history.</p>
     ${visit.conflicts.map(item => {
-      const values = [
-        ['Date',date(item.observed_on)], ['Recorded by',item.recorder], ['Site',item.site || '—'],
-        ['Pillars',item.pillars.join(', ')], ['Coordinates',`${item.latitude}, ${item.longitude}`],
-        ['Note',item.note || '—'], ...metricFacts(item),
+      const facts = version => [
+        ['Date',date(version.observed_on)], ['Recorded by',version.recorder], ['Site',version.site || '—'],
+        ['Pillars',version.pillars.join(', ')], ['Coordinates',`${version.latitude}, ${version.longitude}`],
+        ['Note',version.note || '—'], ...metricFacts(version),
       ];
-      return `<article class="staff-panel staff-stack"><h3>Incoming offline version</h3>
-        <dl class="staff-facts">${values.map(([label,value]) => `<div><dt>${h(label)}</dt><dd>${h(value)}</dd></div>`).join('')}</dl>
-        ${item.photos.map(photo => `<p><a href="${portal}/photos/${h(photo.id)}">View photo: ${h(photo.alt)}</a></p>`).join('')}
+      const factList = values => `<dl class="staff-facts">${values.map(([label,value]) => `<div><dt>${h(label)}</dt><dd>${h(value)}</dd></div>`).join('')}</dl>`;
+      const photoLinks = photos => photos.length
+        ? `<div class="conflict-photos"><strong>Photos</strong>${photos.map(photo => `<a href="${portal}/photos/${h(photo.id)}">${h(photo.alt || 'View photo')}</a>`).join('')}</div>`
+        : '<p class="conflict-no-photos">No photos attached</p>';
+      return `<article class="conflict-pair" aria-label="Compare conflicting versions">
+        <div class="conflict-columns">
+          <section class="conflict-version"><h3>Current version</h3>
+            ${factList(facts(visit))}${photoLinks(visit.photos.map(photo => ({ id:photo.item_id,alt:photo.alt_text })))}
+          </section>
+          <section class="conflict-version"><h3>Incoming version</h3>
+            ${factList(facts(item))}${photoLinks(item.photos)}
+          </section>
+        </div>
         <form class="staff-actions" method="post" action="${visitList}/${h(visit.entry_id)}/conflict">
           ${csrf(req)}<input type="hidden" name="revision" value="${h(item.revision_id)}">
           <button class="button" type="submit" name="keep" value="current">Keep current version</button>
           <button class="button" type="submit" name="keep" value="incoming">Use incoming version</button>
-        </form></article>`;
+        </form>
+      </article>`;
     }).join('')}
   </section>`;
 }
@@ -182,11 +195,12 @@ function visitDetails(req, visit) {
     ['Pillars', visit.pillars.join(', ')], ['Coordinates', `${visit.latitude}, ${visit.longitude}`], ['Note', visit.note || '—'],
     ...metricFacts(visit),
   ];
+  const hasConflict = canReview(req.staff) && visit.conflicts?.length;
   return `<p><a href="${visitList}">Back to visits</a></p>
-    <section class="staff-panel staff-stack staff-narrow">
+    ${hasConflict ? conflictReview(req, visit) : `<section class="staff-panel staff-stack staff-narrow">
       <div class="staff-heading"><h2>Visit details</h2>${badge(visit.status)}</div>
       <dl class="staff-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${h(value)}</dd></div>`).join('')}</dl>
-    </section>${visit.photos.length ? `<section class="staff-panel staff-stack"><h2>Visit photos</h2>
+    </section>`}${visit.photos.length ? `<section class="staff-panel staff-stack"><h2>Visit photos</h2>
       <div class="staff-grid">${visit.photos.map(photo => `<div class="staff-stack">
         ${photo.withdrawn ? '<p>Photo withdrawn</p>' : `<img class="staff-photo" loading="lazy" src="${portal}/photos/${h(photo.item_id)}" alt="${h(photo.alt_text)}">`}
         <p>${h(photo.alt_text)}</p><p>${photo.identifiable_people_present ? `${h(photo.consents)} consent record(s)` : 'No identifiable people reported'}</p>
@@ -197,7 +211,6 @@ function visitDetails(req, visit) {
         ${canReview(req.staff) && !photo.withdrawn ? `<form method="post" action="${visitList}/${h(visit.entry_id)}/photos/${h(photo.item_id)}/withdraw">
           ${csrf(req)}<button class="button" type="submit">Withdraw photo</button></form>` : ''}
       </div>`).join('')}</div></section>` : ''}
-    ${conflictReview(req, visit)}
     ${canReview(req.staff) ? '<script src="/field-signature-review.js" defer></script>' : ''}
     ${canReview(req.staff) ? `<form class="staff-panel staff-stack staff-narrow" method="post" action="${visitList}/${h(visit.entry_id)}/review">
       <h2>Review visit</h2>${csrf(req)}
@@ -266,24 +279,20 @@ function registerAdminRoutes(app, layout) {
     if (showInquiries) {
       try {
         const rows = await inquiries.listOverdue(req.staff.role === 'admin' ? null : req.staff.staff_id);
-        overdue = overdueInquiries(rows.slice(0, 5));
+        overdue = overdueInquiries(rows);
       } catch (error) {
         logServerError(error, 'Staff dashboard inquiry summary failed:');
         overdue = '<p>The overdue inquiry summary is temporarily unavailable.</p>';
       }
     }
     send(req, res, 'Staff portal', `<div class="staff-heading"><h2>${ownOnly(req.staff) ? 'My pending visits' : 'Pending visits'}</h2>${createLink(req)}</div>
-      <p><a href="${visitList}">View all ${ownOnly(req.staff) ? 'my ' : ''}visits</a></p>
-      ${pending.length ? `<ul>${pending.map(row => `<li><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a> · ${h(date(row.observed_on))}</li>`).join('')}</ul>` : '<p>No visits are awaiting review.</p>'}
-      ${showInquiries ? `<section class="staff-stack"><div class="staff-heading"><h2>Inquiries needing a response</h2><a href="${followUp}">View all overdue inquiries</a></div>
+      <p><a href="${visitList}?status=pending">View all ${ownOnly(req.staff) ? 'my ' : ''}pending visits</a></p>
+      ${pending.length ? visitTable(pending, 'Pending visits') : '<p>No visits are awaiting review.</p>'}
+      ${showInquiries ? `<section class="staff-stack"><h2>Inquiries needing a response</h2>
         <p>Flagged when five full business days have passed without a staff reply.</p>${overdue}</section>` : ''}
       ${can(req.staff, 'university.read') ? '<p><a href="/admin/university-projects">University projects</a></p>' : ''}`, portal);
   });
-  app.get(followUp, staffAccess, requirePermission('inquiries.read'), async (req, res) => {
-    const rows = await inquiries.listOverdue(req.staff.role === 'admin' ? null : req.staff.staff_id);
-    send(req, res, 'Inquiry follow-up', `<p>These inquiries have passed five full business days in Solomon Islands time without a recorded staff reply. Acknowledgment emails do not count as a staff reply.</p>
-      ${overdueInquiries(rows)}<p><a href="${portal}">Back to staff portal</a></p>`, followUp);
-  });
+  app.get(portal + '/inquiries', (_req, res) => res.redirect(portal));
   app.get(invite, staffAccess, requirePermission('staff.manage'), (req, res) =>
     send(req, res, 'Invite user', invitationForm(req), invite));
   app.post(invite, staffAccess, requirePermission('staff.manage'), checkCsrf, async (req, res) => {

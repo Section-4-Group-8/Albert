@@ -38,8 +38,6 @@
 .cms-history summary, .cms-media summary { font-weight: 700; cursor: pointer; min-height: 34px; }
 .cms-media summary span { font-size: .86rem; font-weight: 400; margin-inline-start: .4rem; }
 .cms-media fieldset { border: 0; margin: .55rem 0 0; padding: 0; min-width: 0; max-height: 280px; overflow: auto; }
-.cms-media-option { display: flex; gap: .55rem; align-items: start; padding: .45rem 0; overflow-wrap: anywhere; }
-.cms-media-option input { margin-top: .27rem; }
 .cms-versions { list-style: none; margin: 0; padding: 0; }
 .cms-versions li { display: grid; gap: .45rem; padding: .6rem 0; border-top: 1px solid var(--cms-border); overflow-wrap: anywhere; }
 .cms-versions small { display: block; }

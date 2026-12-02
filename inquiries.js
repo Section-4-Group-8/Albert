@@ -6,6 +6,7 @@ const { escapeHtml, findOrCreateContact, httpError, input, recordId, transaction
 
 const universityInquiryPath = '/university-projects/apply';
 const submissionPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const requiredMark = '<span class="required-mark" aria-hidden="true">*</span>';
 
 async function inquiryOptions() {
   const { rows: [options] } = await getPool().query(`
@@ -19,7 +20,7 @@ async function inquiryOptions() {
 }
 
 function checkboxGroup(title, name, options, requiredMessage) {
-  return `<fieldset data-required-selection="${escapeHtml(requiredMessage)}"><legend>${title} (choose at least one)</legend>${options.map(({ code, label }) =>
+  return `<fieldset data-required-selection="${escapeHtml(requiredMessage)}"><legend>${title} ${requiredMark} (required, choose at least one)</legend>${options.map(({ code, label }) =>
     `<label><input type="checkbox" name="${name}" value="${escapeHtml(code)}"> ${escapeHtml(label)}</label>`).join('')}</fieldset>`;
 }
 
@@ -28,6 +29,7 @@ async function renderInquiry(template) {
   if (!pillars?.length || !support?.length) throw httpError(503, 'The inquiry form is temporarily unavailable.');
   const replacements = {
     submissionKey: randomUUID(),
+    requiredMark,
     inquiryPillars: checkboxGroup('Pillars of interest', 'pillars', pillars, 'Choose at least one pillar of interest.'),
     inquirySupport: checkboxGroup('Ways to support or work with SRCA', 'support', support,
       'Choose at least one way to support or work with SRCA.'),

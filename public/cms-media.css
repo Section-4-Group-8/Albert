@@ -1,0 +1,4 @@
+.cms-media-option { display: flex; gap: .55rem; align-items: center; padding: .45rem 0; overflow-wrap: anywhere; }
+.cms-media-option[hidden], .cms-media-option [hidden] { display: none; }
+.cms-media-option img { flex: none; width: 64px; height: 48px; object-fit: cover; border-radius: 4px; }
+.cms-media-option img:not([data-preview-ready]) { visibility: hidden; }

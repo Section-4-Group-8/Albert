@@ -22,6 +22,7 @@
   const dateLabel = value => value ? new Intl.DateTimeFormat('en', {
     dateStyle: 'medium', timeZone: value.length === 10 ? 'UTC' : 'Pacific/Guadalcanal',
   }).format(new Date(value)) : '';
+  const tableDate = value => value ? `<time datetime="${esc(value)}">${dateLabel(value)}</time>` : '';
   const pillarNames = values => (values || []).map(code => choices.pillars[code]).filter(Boolean).join(', ');
   const staffNames = (owners = false, selected) => Object.fromEntries(staffOptions
     .filter(person => !owners || (person.active && ['admin', 'editor'].includes(person.role)) || person.staff_id === selected)
@@ -159,20 +160,20 @@
 
   function table(headings, items) {
     return `<div class="crm-table-wrap"><table class="crm-table"><thead><tr>${headings.map(heading =>
-      `<th scope="col">${heading}</th>`).join('')}</tr></thead><tbody>${items.join('')}</tbody></table></div>`;
+      `<th scope="col"${heading === 'Actions' ? ' data-no-sort' : ''}>${heading}</th>`).join('')}</tr></thead><tbody>${items.join('')}</tbody></table></div>`;
   }
 
   function renderRows(current, entries) {
     if (current === 'photos') return photoCards(entries);
     if (current === 'visits') return table(['Record', 'Date', 'Field rep', 'Status', 'Actions'], entries.map(item => `
-      <tr><td data-label="Record"><div><span class="crm-name">${esc(item.project)}</span><p class="crm-meta">${esc([entryKind[item.entry_type], visitLocation(item)].filter(Boolean).join(" · "))}</p></div></td>
-      <td data-label="Visit date">${dateLabel(item.observed_on)}</td><td data-label="Field rep">${esc(item.recorder)}</td><td data-label="Status"><div>${badge(item.status, choices.review)}</div></td>
+      <tr><td data-label="Record" data-sort-value="${esc(item.project)}"><div><span class="crm-name">${esc(item.project)}</span><p class="crm-meta">${esc([entryKind[item.entry_type], visitLocation(item)].filter(Boolean).join(" · "))}</p></div></td>
+      <td data-label="Visit date">${tableDate(item.observed_on)}</td><td data-label="Field rep">${esc(item.recorder)}</td><td data-label="Status"><div>${badge(item.status, choices.review)}</div></td>
       <td data-label="Actions"><a class="crm-secondary" href="/admin/visits/${esc(item.entry_id)}">Open visit</a></td></tr>`));
     return table(['Contact', 'Type and pillar', 'Status', 'Owner', 'Received', 'Actions'], entries.map(item => `
-      <tr><td data-label="Record"><div><span class="crm-name">${esc(item.name)}</span><p class="crm-meta">${esc(item.organization_name || item.email)}</p></div></td>
-      <td data-label="Type"><div>${esc(choices.types[item.inquiry_type])}<p class="crm-meta">${esc([projectLabel(item), pillarNames(item.pillars)].filter(Boolean).join(" · "))}</p></div></td>
-      <td data-label="Status"><div>${badge(item.status, choices.status)}${item.needs_response ? '<br><span class="crm-pill" data-state="overdue">Response overdue</span>' : ''}</div></td>
-      <td data-label="Owner">${esc(item.owner_email || 'Unassigned')}</td><td data-label="Received">${dateLabel(item.submitted_at)}</td>
+      <tr><td data-label="Record" data-sort-value="${esc(item.name)}"><div><span class="crm-name">${esc(item.name)}</span><p class="crm-meta">${esc(item.organization_name || item.email)}</p></div></td>
+      <td data-label="Type" data-sort-value="${esc(choices.types[item.inquiry_type])}"><div>${esc(choices.types[item.inquiry_type])}<p class="crm-meta">${esc([projectLabel(item), pillarNames(item.pillars)].filter(Boolean).join(" · "))}</p></div></td>
+      <td data-label="Status" data-sort-value="${esc(choices.status[item.status] || item.status)}"><div>${badge(item.status, choices.status)}${item.needs_response ? '<br><span class="crm-pill" data-state="overdue">Response overdue</span>' : ''}</div></td>
+      <td data-label="Owner">${esc(item.owner_email || 'Unassigned')}</td><td data-label="Received">${tableDate(item.submitted_at)}</td>
       <td data-label="Actions">${action('Open', 'edit-inquiry', item.inquiry_id)}</td></tr>`));
   }
 

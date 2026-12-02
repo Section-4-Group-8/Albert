@@ -99,8 +99,10 @@ require.cache[require.resolve('../cms-data')] = { exports: {
 const inquiryData = require('../admin-inquiries');
 inquiryData.listOverdue = async owner => {
   calls.push(['overdue', owner]);
-  return [{ name: 'Test contact', inquiry_type: 'university',
-    received_on: '2026-11-19', due_on: '2026-11-26' }];
+  return Array.from({ length: 6 }, (_, index) => ({
+    name: `Test contact ${index + 1}`, inquiry_type: 'university',
+    received_on: '2026-11-19', due_on: '2026-11-26',
+  }));
 };
 const { registerCmsRoutes } = require('../cms-pages');
 require('../staff-invitations').inviteStaff = async (body, staffId) => {
@@ -226,14 +228,16 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
     assert.deepEqual(calls[0], ['list', role === 'field_staff' ? '1' : null]);
     const overdue = role === 'admin' ? [['overdue', null]] : role === 'editor' ? [['overdue', '1']] : [];
     assert.deepEqual(calls.filter(call => call[0] === 'overdue'), overdue);
-    const followUp = await request('/admin/inquiries', who);
-    assert.equal(followUp.status, overdue.length ? 200 : 403);
+    assert.doesNotMatch(html, /href="\/admin\/inquiries"|Inquiry follow-up/);
+    const oldPage = await request('/admin/inquiries', who);
+    assert.equal(oldPage.status, 302);
+    assert.equal(oldPage.headers.get('location'), '/admin');
     if (overdue.length) {
-      for (const page of [html, await followUp.text()]) {
-        assert.match(page, /Test contact/);
-        assert.match(page, /datetime="2026-11-19"/);
-        assert.match(page, /datetime="2026-11-26"/);
-      }
+      assert.match(html, /Test contact 6/);
+      assert.match(html, /datetime="2026-11-19"/);
+      assert.match(html, /datetime="2026-11-26"/);
+    } else {
+      assert.doesNotMatch(html, /Test contact/);
     }
     assert.equal((await request('/admin/kpis', who)).status, role === 'field_staff' ? 403 : 200);
     assert.equal(html.includes('href="/admin/crm"'), role === 'admin');

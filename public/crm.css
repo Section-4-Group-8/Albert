@@ -34,6 +34,12 @@
 .crm-table th { color: #3f5868; background: #f5f5ef; font-size: .82rem; letter-spacing: .015em; white-space: nowrap; }
 .crm-table :is(th,td) { padding: .65rem .6rem; border-bottom: 1px solid #e8e7de; vertical-align: middle; }
 .crm-table td { overflow-wrap: anywhere; }
+.crm-table button[data-command="edit-inquiry"] {
+  inline-size: max-content;
+  justify-self: start;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 .crm-table tbody tr:hover { background: #faf9f5; }
 .crm-name { font-weight: 700; }
 .crm-meta { font-size: .88rem; }
@@ -73,9 +79,11 @@
   .crm-tab { border-left: 0; border-bottom: 3px solid transparent; }
   .crm-tab[aria-current="page"] { border-bottom-color: var(--gold); }
   .crm-table-wrap { overflow: visible; }
-  .crm-table, .crm-table tbody { display: block; min-width: 0; }
-  .crm-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .crm-table tr { display: grid; border: 1px solid #dedfd6; border-radius: 8px; margin-bottom: .65rem; padding: .38rem .65rem; }
+  .crm-table, .crm-table thead, .crm-table tbody { display: block; min-width: 0; }
+  .crm-table thead tr { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .65rem; }
+  .crm-table th { border: 0; border-radius: 4px; padding: .4rem .5rem; }
+  .crm-table th[data-no-sort] { display: none; }
+  .crm-table tbody tr { display: grid; border: 1px solid #dedfd6; border-radius: 8px; margin-bottom: .65rem; padding: .38rem .65rem; }
   .crm-table td { display: grid; grid-template-columns: minmax(70px, 26%) minmax(0, 1fr); gap: .38rem; padding: .35rem 0; border: 0; align-items: start; }
   .crm-table td::before { content: attr(data-label); font-size: .8rem; font-weight: 700; color: #4d626e; }
   .crm-table td[data-label="Status"] br { display: none; }

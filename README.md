@@ -7,7 +7,7 @@ Express site for Solomon Rise & Care Association. Run `npm start` and open
 
 Run the SQL as the database owner. For a new database, apply `database/schema.sql`
 first. Then apply `database/site-integration.sql`, `database/admin-visits.sql`,
-`database/staff-invitations.sql`, `database/admin-crm.sql`, `database/university-inquiries.sql`,
+`database/staff-invitations.sql`, `database/admin-crm.sql`, `database/university-inquiries.sql`, `database/visit-photo-names.sql`,
 and `database/seed.sql` in that order. On an
 existing database, apply the missing migrations in the same order. Use a login with
 membership in `srca_app_role` for the web server.

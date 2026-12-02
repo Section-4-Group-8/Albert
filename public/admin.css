@@ -43,6 +43,23 @@
 .staff-table table { width: 100%; border-collapse: collapse; }
 .staff-table th, .staff-table td { padding: 12px; text-align: left; border-bottom: 1px solid #a9b6be; }
 .staff-table th { background: var(--sand); }
+.staff-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: .4em;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.staff-sort-button:hover { text-decoration: underline; }
+.staff-sort-arrow { display: inline-block; min-width: 1em; color: var(--ocean); }
+.staff-sort-arrow::before { content: '↕'; }
+th[aria-sort="ascending"] .staff-sort-arrow::before { content: '↑'; }
+th[aria-sort="descending"] .staff-sort-arrow::before { content: '↓'; }
 .staff-table td:first-child a { display: inline-flex; min-height: 44px; align-items: center; }
 .staff-status { display: inline-block; border-radius: var(--radius); padding: 2px 9px; font-weight: 700; background: var(--sand); }
 .staff-status.pending { background: var(--gold); }
@@ -50,6 +67,12 @@
 .staff-facts { margin: 0; display: grid; gap: 12px; }
 .staff-facts dt { font-weight: 700; }
 .staff-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.conflict-pair { display: grid; gap: 16px; }
+.conflict-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.conflict-version { min-width: 0; padding: 16px; border: 1px solid #a9b6be; border-radius: var(--radius); }
+.conflict-version h3 { margin-top: 0; }
+.conflict-photos { display: grid; justify-items: start; gap: 8px; margin-top: 16px; }
+.conflict-no-photos { margin: 16px 0 0; }
 .staff-notice { border-left: 4px solid var(--ocean); padding: 10px 16px; background: var(--sand); }
 .staff-page button.button { border: 1px solid transparent; cursor: pointer; }
 .staff-page button:disabled { opacity: .65; cursor: wait; }
@@ -62,4 +85,8 @@
 @media (max-width: 600px) {
   .staff-heading, .staff-actions { align-items: stretch; }
   .staff-panel { padding: 16px; }
+}
+
+@media (max-width: 760px) {
+  .conflict-columns { grid-template-columns: 1fr; }
 }

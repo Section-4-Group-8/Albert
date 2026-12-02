@@ -5,6 +5,7 @@ const { escapeHtml: h, documents, photos, sectionMarkup } = require('./site-data
 const { parseContact } = require('./contact-content');
 const data = require('./cms-data');
 const { registerCmsWorkspace } = require('./cms-workspace');
+const { assets: mediaAssets, mediaOptions } = require('./cms-media');
 
 const root = '/admin/content';
 const csrf = req => `<input type="hidden" name="csrf" value="${h(req.session.csrf)}">`;
@@ -38,17 +39,16 @@ function editorForm(req, model, library, error) {
     fields = `${section.type === 'gallery' ? '' : `<div class="staff-field"><label for="cms-content">Section text</label>
       <p id="cms-text-help">Use a blank line between paragraphs. Text is displayed literally; formatting code is not supported.</p>
       <textarea id="cms-content" name="content" rows="12" maxlength="20000" aria-describedby="cms-text-help">${h(submitted ? submitted.content : content)}</textarea></div>`}
-      <fieldset class="staff-field"><legend>Reviewed photos, stories, and documents</legend>
+      <fieldset class="staff-field" data-media-options><legend>Approved media</legend>
         <p>Choose up to 20 items. Uploads and consent review are managed separately. Items missing consent cannot be published.</p>
-        ${library.length ? library.map(a => `<label class="staff-check"><input type="checkbox" name="assets" value="${h(a.item_id)}"${ids.includes(a.item_id) ? ' checked' : ''}>
-          ${h(a.item_type)}: ${h(a.alt_text || (a.story_text || '').slice(0, 100) || a.item_id)}${a.cleared ? '' : ' — consent missing or withdrawn'}</label>`).join('') : '<p>No reviewed media is available yet.</p>'}
+        ${mediaOptions(library, ids, section.type === 'gallery').html}
       </fieldset>`;
   }
   return `<form class="staff-panel staff-stack" method="post" action="${route(model)}/drafts">
     <h2>Save a new draft</h2>${error ? `<p class="staff-notice" role="alert">${h(error)}</p>` : ''}
     ${csrf(req)}<input type="hidden" name="latest" value="${h(submitted ? submitted.latest : model.latestId)}">
     <p>Saving creates a new version and does not change the public website. Publishing replaces this section’s website content.
-    ${section.media ? 'This section includes template photos. Choose reviewed replacements if you want photos in your published version.' : ''}</p>
+    ${section.media ? 'This section includes template photos. Choose approved replacements if you want photos in your published version.' : ''}</p>
     ${fields}<div><button class="button" type="submit">Save draft</button></div></form>`;
 }
 function detail(req, model, library, error) {
@@ -84,7 +84,7 @@ function registerCmsRoutes(app, layout, renderPreview) {
   const read = [staffAccess, requirePermission('content.read')];
   const write = [staffAccess, requirePermission('content.edit'), checkCsrf];
   const publish = [staffAccess, requirePermission('content.publish'), checkCsrf];
-  const send = (req, res, title, body) => res.send(staffPage(layout, req, title, body, root));
+  const send = (req, res, title, body) => res.send(staffPage(layout, req, title, body, root, mediaAssets));
   registerCmsWorkspace(app, layout, renderPreview);
   app.get(root + '/:slug/:key', ...read, async (req, res) => {
     const model = await data.readSection(req.params.slug, req.params.key, req.query.version || null);

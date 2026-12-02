@@ -13,7 +13,7 @@
       <div hidden aria-hidden="true"><label>Leave this field blank<input name="website" autocomplete="off" tabindex="-1"></label></div>
       <fieldset>
         <legend>Inquiry details</legend>
-        <label for="inquiry-type">I’m contacting SRCA as <span>(required)</span></label>
+        <label for="inquiry-type">I'm contacting SRCA as {{requiredMark}} <span>(required)</span></label>
         <select id="inquiry-type" name="type" required>
           <option value="">Choose a type</option>
           <option value="donor">Donor</option>
@@ -22,11 +22,11 @@
         </select>
         <div class="inquiry-contact">
           <div>
-            <label for="inquiry-name">Full name <span>(required)</span></label>
+            <label for="inquiry-name">Full name {{requiredMark}} <span>(required)</span></label>
             <input id="inquiry-name" name="name" autocomplete="name" maxlength="120" required>
           </div>
           <div>
-            <label for="inquiry-email">Email address <span>(required)</span></label>
+            <label for="inquiry-email">Email address {{requiredMark}} <span>(required)</span></label>
             <input id="inquiry-email" name="email" type="email" autocomplete="email" maxlength="254" required>
           </div>
           <div>
@@ -38,17 +38,17 @@
             <input id="inquiry-organization" name="organization" autocomplete="organization" maxlength="160">
           </div>
           <div>
-            <label for="inquiry-country">Two-letter country code <span>(required)</span></label>
+            <label for="inquiry-country">Two-letter country code {{requiredMark}} <span>(required)</span></label>
             <input id="inquiry-country" name="country" autocomplete="country" maxlength="2" pattern="[A-Za-z]{2}" placeholder="SB" required>
           </div>
         </div>
         {{givingRange}}
         {{inquiryPillars}}
         {{inquirySupport}}
-        <label for="inquiry-message">How would you like to get involved? <span>(required)</span></label>
+        <label for="inquiry-message">How would you like to get involved? {{requiredMark}} <span>(required)</span></label>
         <p id="inquiry-prompt">Share what you’re interested in and any questions for SRCA.</p>
         <textarea id="inquiry-message" name="message" rows="5" maxlength="2000" aria-describedby="inquiry-prompt" required></textarea>
-        <label class="inquiry-consent"><input type="checkbox" name="consent" value="yes" required> I agree that SRCA may contact me about this inquiry.</label>
+        <label class="inquiry-consent"><input type="checkbox" name="consent" value="yes" required> I agree that SRCA may contact me about this inquiry. {{requiredMark}} <span>(required)</span></label>
         <button class="button" type="submit">Submit inquiry</button>
       </fieldset>
     </form>

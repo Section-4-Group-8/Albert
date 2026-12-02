@@ -65,7 +65,7 @@
     }
     const photos = entry.photos.map(photo => photo.reuse ? { reuse:photo.reuse } : ({
       id:photo.id, parts:Math.ceil(photo.blob.size/chunkSize), identifiable:photo.identifiable,
-      confirmed:photo.confirmed, alt:photo.alt, people:photo.people,
+      confirmed:photo.confirmed, alt:photo.alt, people:photo.people, name:photo.name,
     }));
     const result = await api('entries', {
       method:'POST', headers:{'Content-Type':'application/json','X-SRCA-CSRF':csrf},
