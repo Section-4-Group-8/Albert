@@ -1,5 +1,6 @@
 const { getPool } = require('./db');
-const { adminOnly, checkCsrf, registerAuth, sessions, signedIn, staffAccess } = require('./project-auth');
+const { checkCsrf, registerAuth, sessions, signedIn, staffAccess } = require('./project-auth');
+const { can, requirePermission } = require('./staff-permissions');
 const { displayDate, escapeHtml: h, httpError, paragraphs, recordId } = require('./site-data');
 const {
   acceptReport, applications, criteriaFor, milestonesFor, opportunities, recordRelease, recordReview, reviewScores,
@@ -94,7 +95,7 @@ function scoreMarkup(scores) {
   }).join('');
 }
 
-function milestoneMarkup(items, id, csrf, reviewing) {
+function milestoneMarkup(items, id, csrf, reviewing, mayManage = reviewing) {
   if (!items.length) return '<p>Milestones have yet to be scheduled.</p>';
   let ready = true;
   return `<ol class="project-milestones">${items.map(item => {
@@ -105,9 +106,9 @@ function milestoneMarkup(items, id, csrf, reviewing) {
         actions = form(route + '/report', csrf,
           '<label>Progress, results, and next steps <textarea name="report" maxlength="3000" rows="4" required></textarea></label>',
           'Submit progress report');
-      } else if (reviewing && item.report_id && !item.accepted_at) {
+      } else if (reviewing && mayManage && item.report_id && !item.accepted_at) {
         actions = form(route + '/accept', csrf, hidden('reportId', item.report_id), 'Accept report');
-      } else if (reviewing && item.accepted_at) {
+      } else if (reviewing && mayManage && item.accepted_at) {
         actions = form(route + '/release', csrf, hidden('released', item.released) +
           '<label>Amount already paid <input type="number" name="amount" min="0.01" max="999999999999.99" step="0.01" required></label>',
         'Record funding release');
@@ -152,7 +153,7 @@ function registerUniversityRoutes(app, { readView, renderPage }) {
     res.redirect(303, team + '/applications/' + id);
   });
 
-  app.get(admin, staffAccess, adminOnly, async (req, res) => {
+  app.get(admin, staffAccess, requirePermission('university.read'), async (req, res) => {
     const records = applicationList(await applications(), admin);
     send(res, 'University project review', readView('university-project-review')
       .replace('{{applicationRecords}}', () => records)
@@ -166,24 +167,24 @@ function registerUniversityRoutes(app, { readView, renderPage }) {
     const [milestones, scores, criteria] = await Promise.all([
       item.status === 'approved' ? milestonesFor(id) : [],
       reviewing ? reviewScores(id) : [],
-      reviewing && item.status === 'submitted' ? criteriaFor(getPool(), item.opportunity_id) : [],
+      reviewing && can(req.staff, 'university.manage') && item.status === 'submitted' ? criteriaFor(getPool(), item.opportunity_id) : [],
     ]);
     send(res, item.title, `<main id="main-content" class="project-board" tabindex="-1">
       <section class="container section-spacing">
         <p><a href="${reviewing ? admin : team}">${reviewing ? 'Back to application queue' : 'Back to your projects'}</a></p>
         <h1>${h(item.title)}</h1><p>${h(item.team_name)} · ${h(item.university_name)} · ${statusLabel[item.status]}</p>
         <h2>Proposal</h2>${paragraphs(item.proposal)}${scoreMarkup(scores)}
-        ${reviewing && item.status === 'submitted' ? reviewForm(id, criteria, req.session.csrf) : ''}
+        ${reviewing && can(req.staff, 'university.manage') && item.status === 'submitted' ? reviewForm(id, criteria, req.session.csrf) : ''}
         ${item.status === 'approved' ? `<h2>Milestones</h2>
           <p>Approved funding ${money(item.approved_funding_total, item.approved_currency_code)}</p>
-          ${milestoneMarkup(milestones, id, req.session.csrf, reviewing)}` : ''}
+          ${milestoneMarkup(milestones, id, req.session.csrf, reviewing, can(req.staff, 'university.manage'))}` : ''}
       </section>
     </main>`, scripts);
   }
 
   app.get(team + '/applications/:id', sessions, signedIn, (req, res) => detail(req, res, false));
-  app.get(admin + '/:id', staffAccess, adminOnly, (req, res) => detail(req, res, true));
-  app.post(admin + '/:id/review', staffAccess, adminOnly, checkCsrf, async (req, res) => {
+  app.get(admin + '/:id', staffAccess, requirePermission('university.read'), (req, res) => detail(req, res, true));
+  app.post(admin + '/:id/review', staffAccess, requirePermission('university.manage'), checkCsrf, async (req, res) => {
     const id = recordId(req.params.id);
     await recordReview(id, req.staffId, req.body);
     res.redirect(303, admin + '/' + id);
@@ -194,7 +195,7 @@ function registerUniversityRoutes(app, { readView, renderPage }) {
     res.redirect(303, team + '/applications/' + id);
   });
   for (const [action, handler] of [['accept', acceptReport], ['release', recordRelease]]) {
-    app.post(`${admin}/:id/milestones/:milestone/${action}`, staffAccess, adminOnly, checkCsrf, async (req, res) => {
+    app.post(`${admin}/:id/milestones/:milestone/${action}`, staffAccess, requirePermission('university.manage'), checkCsrf, async (req, res) => {
       const id = recordId(req.params.id);
       await handler(id, recordId(req.params.milestone), req.staffId, req.body);
       res.redirect(303, admin + '/' + id);
