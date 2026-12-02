@@ -16,20 +16,45 @@ function poolSettings() {
   return { region: match[1], poolId: match[2] };
 }
 
+function cognitoFailureCode(error) {
+  const stderr = typeof error.stderr === 'string' ? error.stderr.trim() : '';
+  let awsCode;
+  if (stderr.startsWith('{')) {
+    try {
+      awsCode = JSON.parse(stderr)?.Code;
+    } catch {
+      // Fall back to the process status if the CLI did not return valid JSON.
+    }
+  }
+  if (typeof awsCode !== 'string') {
+    awsCode = /^(?:aws: \[ERROR\]:\s*)?An error occurred \(([A-Za-z][A-Za-z0-9_]{0,79})\)/m.exec(stderr)?.[1];
+  }
+  if (typeof awsCode === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(awsCode)) {
+    const code = awsCode.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toUpperCase();
+    return (code.length <= 30 ? code : code.replace(/_EXCEPTION$/, '')).slice(0, 30);
+  }
+  if (error.killed) return 'CLI_TIMEOUT';
+  if (error instanceof SyntaxError) return 'CLI_INVALID_RESPONSE';
+  if (/^(?:aws: \[ERROR\]:\s*)?Unable to locate credentials\b/m.test(stderr)) return 'CLI_NO_CREDENTIALS';
+  if (/^(?:aws: \[ERROR\]:\s*)?Could not connect to the endpoint URL\b/m.test(stderr)) return 'CLI_ENDPOINT_UNREACHABLE';
+  if (typeof error.code === 'string' && /^[A-Z0-9_]{1,30}$/.test(error.code)) return error.code;
+  return Number.isInteger(error.code) ? 'CLI_EXIT_' + error.code : 'CLI_UNKNOWN_FAILURE';
+}
+
 async function cognito(command, username, options = []) {
   const { region, poolId } = poolSettings();
   try {
     const { stdout } = await run('aws', ['cognito-idp', command, '--region', region, '--user-pool-id', poolId,
       '--username', username, ...options, '--output', 'json'], {
       timeout: 10000, maxBuffer: 65536, windowsHide: true,
-      env: { ...process.env, AWS_MAX_ATTEMPTS: '1', AWS_PAGER: '' },
+      env: { ...process.env, AWS_MAX_ATTEMPTS: '1', AWS_PAGER: '', AWS_CLI_ERROR_FORMAT: 'json' },
     });
     return stdout.trim() ? JSON.parse(stdout) : {};
   } catch (error) {
-    const serviceCode = /^An error occurred \(([A-Za-z]+Exception)\) when calling the /m.exec(error.stderr || '')?.[1];
-    if (serviceCode === 'UsernameExistsException') return null;
-    const diagnostic = serviceCode ? serviceCode.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase() : error.code;
-    logServerError({ code: diagnostic?.slice?.(0, 30) }, 'Staff invitation provider failed:');
+    const code = cognitoFailureCode(error);
+    if (code === 'USERNAME_EXISTS_EXCEPTION' && command === 'admin-create-user' && !options.includes('RESEND')) return null;
+    const operation = options.includes('RESEND') ? 'admin-create-user/resend' : command;
+    logServerError({ code }, 'Staff invitation provider failed (' + operation + '):');
     throw httpError(503, 'Cognito could not complete the invitation. Check the staff pool, email delivery, and Beanstalk permissions, then try again.');
   }
 }
@@ -107,7 +132,8 @@ function makeInviter({ transact = transaction, provider = cognito } = {}) {
       if (identity.subject !== record.identity_provider_subject) {
         throw httpError(409, 'The staff record no longer matches the Cognito account.');
       }
-      const result = await provider('admin-create-user', record.cognito_username,
+      // Email-only pools require an email as Username for AdminCreateUser, including RESEND.
+      const result = await provider('admin-create-user', email,
         [...emailAttribute, '--message-action', 'RESEND', '--desired-delivery-mediums', 'EMAIL']);
       if (!result?.User) throw httpError(503, 'Cognito did not confirm the invitation. Try again with the same email and role.');
       await client.query('UPDATE public.staff_invitation SET sent_at = clock_timestamp() WHERE staff_id = $1', [record.staff_id]);
@@ -117,4 +143,4 @@ function makeInviter({ transact = transaction, provider = cognito } = {}) {
   };
 }
 
-module.exports = { inviteStaff: makeInviter(), isEnabled, makeInviter, roles };
+module.exports = { cognitoFailureCode, inviteStaff: makeInviter(), isEnabled, makeInviter, roles };

@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { makeInviter } = require('../staff-invitations');
+const { cognitoFailureCode, makeInviter } = require('../staff-invitations');
 
 const subject = '33333333-3333-4333-8333-333333333333';
 const email = 'new.staff@example.test';
@@ -17,6 +17,7 @@ function fixture({ deliveryFails = false, createCollision = false, status = 'FOR
     calls.push([command, target, args]);
     if (command === 'admin-get-user') return { ...profile, UserAttributes: attributes };
     if (args.includes('RESEND')) {
+      assert.equal(target, email, 'Cognito requires an email as the username on resend in the staff pool');
       assert.equal(record?.identity_provider_subject, subject, 'commit the staff record before sending');
       if (deliveryFails) throw new Error('Test delivery failure');
     } else if (createCollision) return null;
@@ -53,13 +54,30 @@ function fixture({ deliveryFails = false, createCollision = false, status = 'FOR
 
 process.env.STAFF_INVITATIONS_ENABLED = 'true';
 
+test('classifies structured, enhanced, and legacy CLI failures without logging raw details', () => {
+  assert.equal(cognitoFailureCode({ stderr: JSON.stringify({
+    Code: 'AccessDeniedException', Message: 'Private ARN and email',
+  }), code: 254 }), 'ACCESS_DENIED_EXCEPTION');
+  assert.equal(cognitoFailureCode({
+    stderr: 'aws: [ERROR]: An error occurred (UsernameExistsException) when calling the AdminCreateUser operation: private address',
+  }), 'USERNAME_EXISTS_EXCEPTION');
+  assert.equal(cognitoFailureCode({
+    stderr: 'An error occurred (CodeDeliveryFailureException) when calling the AdminCreateUser operation: private address',
+  }), 'CODE_DELIVERY_FAILURE');
+  assert.equal(cognitoFailureCode({ stderr: 'similar but unsafe content', code: 255 }), 'CLI_EXIT_255');
+  assert.equal(cognitoFailureCode({ stderr: 'aws: [ERROR]: Unable to locate credentials', code: 253 }), 'CLI_NO_CREDENTIALS');
+  assert.equal(cognitoFailureCode({ killed: true }), 'CLI_TIMEOUT');
+  assert.equal(cognitoFailureCode({ code: 'ENOENT' }), 'ENOENT');
+});
+
 test('provisions and audits the selected staff role before asking Cognito to email', async () => {
   const flow = fixture();
   assert.equal(await flow.invite(form, '1'), 'sent');
   assert.deepEqual(flow.calls.map(call => call[0]), ['admin-create-user', 'admin-get-user', 'admin-create-user']);
   assert.equal(flow.calls[0][1], email);
   assert.ok(flow.calls[0][2].includes('SUPPRESS'));
-  assert.deepEqual(flow.calls.at(-1), ['admin-create-user', username, [
+  assert.equal(flow.calls[1][1], username);
+  assert.deepEqual(flow.calls.at(-1), ['admin-create-user', email, [
     '--user-attributes', JSON.stringify([{ Name: 'email', Value: email }]),
     '--message-action', 'RESEND', '--desired-delivery-mediums', 'EMAIL',
   ]]);
