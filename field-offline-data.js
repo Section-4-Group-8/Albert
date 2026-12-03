@@ -11,9 +11,9 @@ const latest = `SELECT revision_id, observed_on, site_id, latitude, longitude, n
   FROM entry_revision WHERE entry_id=f.entry_id AND field_sync_state='accepted'
   ORDER BY coalesce(field_sync_promoted_at,received_at) DESC, revision_id DESC LIMIT 1`;
 
-async function bootstrap(staffId) {
+async function bootstrap(staffId, role) {
   const [options, records] = await Promise.all([visitOptions(), getPool().query(
-    `SELECT f.entry_id, f.entry_type, f.initiative_id, f.public_revision_id, i.name AS initiative, r.revision_id,
+    `SELECT f.entry_id, f.entry_type, f.initiative_id, f.recorder_id, f.field_archived_at, f.public_revision_id, i.name AS initiative, r.revision_id,
       r.observed_on::text, r.site_id, r.latitude::text, r.longitude::text, r.note,
       sm.people_served, bm.employees, bm.hours::text, bm.monthly_revenue::text,
       left(bm.reporting_month::text,7) AS reporting_month, bm.currency_code,
@@ -28,9 +28,9 @@ async function bootstrap(staffId) {
     LEFT JOIN service_metrics sm USING(revision_id) LEFT JOIN business_metrics bm USING(revision_id)
     LEFT JOIN LATERAL (SELECT decision FROM entry_review er WHERE er.revision_id=r.revision_id
       ORDER BY er.reviewed_at DESC, er.review_id DESC LIMIT 1) v ON true
-    WHERE f.recorder_id=$1 AND f.entry_type=ANY($2::text[]) AND f.field_archived_at IS NULL
-    ORDER BY r.observed_on DESC, f.entry_id LIMIT 35`,
-    [staffId, types]
+    WHERE ($3::boolean OR f.recorder_id=$1) AND f.entry_type=ANY($2::text[])
+    ORDER BY r.observed_on DESC, f.entry_id`,
+    [staffId, types, role === 'admin']
   )]);
   return { options, records: records.rows };
 }
@@ -220,9 +220,11 @@ async function syncEntry(actor, raw) {
     // Serialize create, retry, edit, and review against the same entry, even on different app instances.
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [entry.entry]);
     const { rows: [old] } = await db.query(
-      'SELECT entry_id,author_id,field_sync_digest,field_sync_state FROM entry_revision WHERE revision_id=$1',[entry.revision]
+      `SELECT r.entry_id, r.author_id, r.field_sync_digest, r.field_sync_state, f.recorder_id
+        FROM entry_revision r JOIN field_entry f USING (entry_id) WHERE r.revision_id=$1`, [entry.revision]
     );
     if (old) {
+      if (actor.role !== 'admin' && old.recorder_id !== actor.staff_id) throw httpError(404, 'Field entry not found.');
       if (old.entry_id !== entry.entry || old.author_id !== actor.staff_id || old.field_sync_digest !== digest) {
         throw httpError(400, 'This saved revision has changed. Reopen the entry before retrying.');
       }
@@ -233,7 +235,7 @@ async function syncEntry(actor, raw) {
     );
     let state = 'accepted';
     if (existing) {
-      if (existing.recorder_id !== actor.staff_id) throw httpError(404, 'Field entry not found.');
+      if (actor.role !== 'admin' && existing.recorder_id !== actor.staff_id) throw httpError(404, 'Field entry not found.');
       if (existing.field_archived_at) throw httpError(404, 'Field entry not found.');
       if (!entry.base) throw httpError(400, 'This entry needs its previous revision before it can be edited.');
       if (!(await db.query('SELECT 1 FROM entry_revision WHERE entry_id=$1 AND revision_id=$2',[entry.entry,entry.base])).rowCount) {
@@ -321,8 +323,8 @@ async function deletePendingEntry(actor, rawId) {
   return transaction(async db => {
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [id]);
     const { rows: [entry] } = await db.query(
-      'SELECT entry_id,public_revision_id,field_archived_at FROM field_entry WHERE entry_id=$1 AND recorder_id=$2 AND entry_type=ANY($3::text[]) FOR UPDATE',
-      [id,actor.staff_id,types]
+      `SELECT entry_id,public_revision_id,field_archived_at FROM field_entry WHERE entry_id=$1
+        AND entry_type=ANY($2::text[]) FOR UPDATE`, [id,types]
     );
     if (!entry || entry.field_archived_at) throw httpError(404, 'Pending visit not found.');
     const { rows: [latestEntry] } = await db.query(

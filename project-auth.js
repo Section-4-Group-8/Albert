@@ -121,6 +121,7 @@ async function checkIdToken(token, nonce, config) {
   return {
     sub: claims.sub,
     exp: claims.exp,
+    authenticatedAt: claims.auth_time,
     email: claims.email_verified === true && typeof claims.email === 'string' ? claims.email : null,
   };
 }
@@ -192,18 +193,19 @@ async function findStaff(identity) {
   const { rows: [staff] } = await getPool().query(`
     SELECT staff_id, role FROM staff_user
     WHERE identity_provider_subject = $1 AND email_normalized = $2 AND active
-  `, [identity.sub, identity.email.trim().toLowerCase()]);
+      AND (credentials_reset_at IS NULL OR to_timestamp($3::double precision) >= credentials_reset_at)
+  `, [identity.sub, identity.email.trim().toLowerCase(), Number.isInteger(identity.authenticatedAt) ? identity.authenticatedAt : null]);
   return staff;
 }
 
-async function staffSignedIn(req, res, next, loginUrl) {
+async function staffSignedIn(req, res, next, loginUrl, permission) {
   const identity = req.session.identity;
   if (!identity || !Number.isInteger(identity.exp) || identity.exp * 1000 <= Date.now()) {
     if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(loginUrl);
     throw httpError(401, 'Sign in again and retry your change.');
   }
   const staff = await findStaff(identity);
-  if (!can(staff, 'portal.read')) throw httpError(403, 'An active staff account with a recognized role is required.');
+  if (!can(staff, permission)) throw httpError(403, 'Your staff account does not have access to this area.');
   req.staff = staff;
   req.staffId = staff.staff_id;
   next();
@@ -240,7 +242,7 @@ async function refreshFieldIdentity(req) {
   await sessionCall(req, 'save');
 }
 
-function staffAccessFor(loginUrl, name = staffCookieName, loadSession = staffSessions, beforeAuthorize = null) {
+function staffAccessFor(loginUrl, permission, name = staffCookieName, loadSession = staffSessions, beforeAuthorize = null) {
   return (req, res, next) => {
     if (!req.headers.cookie?.split(';').some(cookie => cookie.trimStart().startsWith(name + '='))) {
       if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(loginUrl);
@@ -249,13 +251,13 @@ function staffAccessFor(loginUrl, name = staffCookieName, loadSession = staffSes
     return loadSession(req, res, error => {
       if (error) return next(error);
       Promise.resolve(beforeAuthorize?.(req))
-        .then(() => staffSignedIn(req, res, next, loginUrl)).catch(next);
+        .then(() => staffSignedIn(req, res, next, loginUrl, permission)).catch(next);
     });
   };
 }
 
-const staffAccess = staffAccessFor('/admin/login');
-const fieldAccess = staffAccessFor(fieldLoginUrl, fieldCookieName, fieldSessions, refreshFieldIdentity);
+const staffAccess = staffAccessFor('/admin/login', 'portal.read');
+const fieldAccess = staffAccessFor(fieldLoginUrl, 'field.access', fieldCookieName, fieldSessions, refreshFieldIdentity);
 
 function checkCsrf(req, _res, next) {
   if (!sameToken(req.body?.csrf, req.session.csrf)) throw httpError(403, 'Reload the form before submitting.');
@@ -307,7 +309,7 @@ function fieldPostOrigin(req, _res, next) {
 
 function registerFieldAuth(app) {
   app.get(fieldLoginUrl, fieldSessions, (req, res) => start(req, res, fieldAppUrl, fieldStaffConfig(), true));
-  app.get(fieldCallbackPath, fieldSessions, (req, res) => callback(req, res, fieldStaffConfig(), 'visits.create', true));
+  app.get(fieldCallbackPath, fieldSessions, (req, res) => callback(req, res, fieldStaffConfig(), 'field.access', true));
   app.post(fieldAppUrl + 'logout', fieldPostOrigin, fieldSessions, checkCsrf, async (req, res) => {
     const config = fieldStaffConfig();
     await sessionCall(req, 'destroy');

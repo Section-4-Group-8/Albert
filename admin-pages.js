@@ -6,6 +6,7 @@ const inquiries = require('./admin-inquiries');
 const { checkCsrf, registerStaffAuth, staffAccess } = require('./project-auth');
 const { can, requirePermission, visitRecorder } = require('./staff-permissions');
 const invitations = require('./staff-invitations');
+const { listUsers, makeAccountChange } = require('./staff-users');
 const { logServerError, responseError } = require('./request-errors');
 const { registerCrmRoutes } = require('./crm');
 const { registerStaffRecords } = require('./staff-records');
@@ -17,7 +18,9 @@ const visitList = portal + '/visits';
 const newVisit = visitList + '/new';
 const kpis = portal + '/kpis';
 const crm = portal + '/crm';
-const invite = portal + '/staff/invite';
+const users = portal + '/users';
+const invite = users + '/invite';
+const legacyInvite = portal + '/staff/invite';
 const auditLog = portal + '/audit-log';
 const canReview = staff => can(staff, 'visits.review');
 const canCreate = staff => can(staff, 'visits.create');
@@ -65,9 +68,9 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     [portal, 'Home'], [visitList, 'Visits'],
     ...(can(staff, 'university.read') ? [[portal + '/university-projects', 'University Projects']] : []),
     ...(can(staff, 'office.read') ? [[kpis, 'KPIs']] : []),
-    ...(can(staff, 'records.manage') ? [[crm, 'CRM']] : []),
+    ...(can(staff, 'crm.read') ? [[crm, 'CRM']] : []),
     ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
-    ...(can(staff, 'staff.manage') ? [[invite, 'Invite user']] : []),
+    ...(can(staff, 'staff.manage') ? [[users, 'Users']] : []),
     ...(can(staff, 'audit.read') ? [[auditLog, 'Audit log']] : []),
   ] : [];
   const navigation = tabs.length ? `<nav class="staff-tabs" aria-label="Staff navigation">
@@ -96,21 +99,21 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     .replace(/{{(\w+)}}/g, (_, key) => values[key]);
 }
 
-function visitTable(rows, label = 'Visit records') {
+function visitTable(rows, label = 'Visit records', showRecorder = true) {
   return `<div class="staff-table" tabindex="0" role="region" aria-label="${h(label)}">
     <table><thead><tr><th scope="col">Project or business</th><th scope="col">Date</th>
-      <th scope="col">Site</th><th scope="col">Recorded by</th><th scope="col">Status</th></tr></thead>
+      <th scope="col">Site</th>${showRecorder ? '<th scope="col">Recorded by</th>' : ''}<th scope="col">Status</th></tr></thead>
     <tbody>${rows.map(row => `<tr><td><a href="${visitList}/${h(row.entry_id)}">${h(row.initiative)}</a></td>
       <td><time datetime="${h(row.observed_on)}">${h(date(row.observed_on))}</time></td>
-      <td data-sort-value="${h(row.site)}">${h(row.site || '-')}</td><td>${h(row.recorder)}</td><td>${badge(row.status)}</td></tr>`).join('')}</tbody></table></div>`;
+      <td data-sort-value="${h(row.site)}">${h(row.site || '-')}</td>${showRecorder ? `<td>${h(row.recorder)}</td>` : ''}<td>${badge(row.status)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
-function listing(rows, status) {
+function listing(rows, status, showRecorder) {
   const options = Object.entries(visits.visitStatuses).map(([value, label]) =>
     `<option value="${value}"${value === status ? ' selected' : ''}>${label}</option>`).join('');
   const lastId = rows[49]?.entry_id;
   const more = rows.length > 50 ? `<p><a href="${visitList}?${h(new URLSearchParams({ ...(status ? { status } : {}), before: lastId }))}">Next page</a></p>` : '';
-  const table = rows.length ? visitTable(rows.slice(0, 50)) : '<p>No visits match this view.</p>';
+  const table = rows.length ? visitTable(rows.slice(0, 50), 'Visit records', showRecorder) : '<p>No visits match this view.</p>';
   return `<form class="staff-actions" action="${visitList}" method="get">
     <div class="staff-field"><label for="visit-status">Status</label><select id="visit-status" name="status">
       <option value="">All statuses</option>${options}</select></div><button class="button" type="submit">Filter</button>
@@ -229,7 +232,7 @@ function conflictReview(req, visit) {
 
 function visitDetails(req, visit) {
   const facts = [
-    ['Date', date(visit.observed_on)], ['Recorded by', visit.recorder], ['Site', visit.site || '—'],
+    ['Date', date(visit.observed_on)], ...(can(req.staff, 'inquiries.read') ? [['Recorded by', visit.recorder]] : []), ['Site', visit.site || '—'],
     ['Pillars', visit.pillars.join(', ')], ['Coordinates', `${visit.latitude}, ${visit.longitude}`], ['Note', visit.note || '—'],
     ...metricFacts(visit),
   ];
@@ -243,12 +246,12 @@ function visitDetails(req, visit) {
     </section>`}${visit.photos.length ? `<section class="staff-panel staff-stack"><h2>Visit photos</h2>
       <div class="staff-grid">${visit.photos.map(photo => `<div class="staff-stack">
         ${photo.withdrawn ? '<p>Photo withdrawn</p>' : `<img class="staff-photo" loading="lazy" src="${portal}/photos/${h(photo.item_id)}" alt="${h(photo.alt_text)}">`}
-        <p>${h(photo.alt_text)}</p><p>${photo.identifiable_people_present ? `${h(photo.consents)} consent record(s)` : 'No identifiable people reported'}</p>
+        <p>${h(photo.alt_text)}</p>${canReview(req.staff) ? `<p>${photo.identifiable_people_present ? `${h(photo.consents)} consent record(s)` : 'No identifiable people reported'}</p>` : ''}
         ${photo.consentRecords?.length ? `<details><summary>View consent records</summary>
           <ul>${photo.consentRecords.map(record => `<li>${h(record.private_name)}<br>
             Consent from ${h(record.consent_giver_name)} (${h(consentRoles[record.consent_giver_role])})<br>
             ${h(consentDateFormat.format(record.granted_at))} Solomon Islands time${signedEvidence(record)}</li>`).join('')}</ul></details>` : ''}
-        ${canReview(req.staff) && !photo.withdrawn ? `<form method="post" action="${visitList}/${h(visit.entry_id)}/photos/${h(photo.item_id)}/withdraw">
+        ${can(req.staff, 'photos.withdraw') && !photo.withdrawn ? `<form method="post" action="${visitList}/${h(visit.entry_id)}/photos/${h(photo.item_id)}/withdraw">
           ${csrf(req)}<button class="button" type="submit">Withdraw photo</button></form>` : ''}
       </div>`).join('')}</div></section>` : ''}
     ${canReview(req.staff) ? '<script src="/field-signature-review.js" defer></script>' : ''}
@@ -266,9 +269,10 @@ function visitDetails(req, visit) {
 
 function invitationForm(req, error) {
   const { email = '', role = '' } = req.body || {};
-  const status = req.query.sent === 'yes' ? 'Cognito accepted the invitation. The recipient should check their email.'
+  const status = req.query.sent === 'yes' ? 'SES accepted the invitation. The recipient should check their email.'
     : req.query.sent === 'already' ? 'An invitation was already sent for this email and role.' : '';
   return `<section class="staff-panel staff-stack staff-narrow">
+    <p><a href="${users}">Back to Users</a></p>
     ${status && !error ? `<p class="staff-notice" role="status">${status}</p>` : ''}
     ${error ? `<p class="staff-notice" role="alert">${h(error)}</p>` : ''}
     ${invitations.isEnabled() ? `<form class="staff-stack" method="post" action="${invite}">
@@ -281,12 +285,50 @@ function invitationForm(req, error) {
           ${Object.entries(invitations.roles).map(([key, label]) =>
             `<option value="${key}"${role === key ? ' selected' : ''}>${label}</option>`).join('')}
         </select>
-        <p id="invite-role-help">Admins manage the portal. Staff log and view their own visits. Viewers have read-only access.</p>
+        <p id="invite-role-help">Admins manage both apps. Editors edit the admin site. Field Staff use the field app for their own visits. Viewers have read-only admin access.</p>
       </div>
       <p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a> explains how SRCA uses and protects this information.</p>
       <div><button class="button" type="submit">Send invitation</button></div>
     </form>` : '<p>Staff invitations are disabled in this environment.</p>'}
   </section>`;
+}
+
+function usersPage(req, accounts) {
+  const messages = {
+    role: 'Role updated.',
+    delete: 'User access removed.',
+    recover: 'SES accepted the password recovery email.',
+    'disable-pending': 'SRCA access was removed. Cognito could not be disabled. Use Retry Cognito removal to try again.',
+  };
+  const notice = Object.hasOwn(messages, req.query.updated) ? messages[req.query.updated] : null;
+  const formatDate = new Intl.DateTimeFormat('en-SB', { dateStyle: 'medium', timeZone: 'Pacific/Guadalcanal' });
+  const controls = account => {
+    const self = account.staff_id === req.staffId;
+    const endpoint = `${users}/${h(account.staff_id)}`;
+    const form = (action, fields, label) => `<form method="post" action="${endpoint}" class="staff-stack">
+      ${csrf(req)}<input type="hidden" name="action" value="${action}">${fields}
+      <div><button class="button" type="submit">${label}</button></div></form>`;
+    const confirm = label => `<label><input type="checkbox" name="confirm" value="1" required> ${label}</label>`;
+    const roleForm = !self && account.active ? form('role', `<label>Role for ${h(account.email_display)}
+      <select name="role">${Object.entries(invitations.roles).map(([key, label]) =>
+        `<option value="${key}"${key === account.role ? ' selected' : ''}>${label}</option>`).join('')}</select></label>`, 'Save role') : '';
+    const recover = account.active ? `<details><summary>Password recovery</summary>
+      ${form('recover', confirm('Send a temporary password and sign this user out'), 'Send recovery email')}</details>` : '';
+    const remove = self ? '' : `<details><summary>${account.active ? 'Delete user' : 'Retry Cognito removal'}</summary>
+      ${form('delete', confirm('Remove access to SRCA'), account.active ? 'Delete user' : 'Retry Cognito removal')}</details>`;
+    return roleForm + recover + remove;
+  };
+  return `<div class="staff-actions"><a class="button" href="${invite}">Invite user</a></div>
+    ${notice ? `<p class="staff-notice" role="status">${h(notice)}</p>` : ''}
+    <div class="staff-table" tabindex="0" role="region" aria-label="Staff users"><table>
+      <thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Created</th>
+        <th scope="col">Access</th><th scope="col" data-no-sort>Actions</th></tr></thead>
+      <tbody>${accounts.map(account => `<tr>
+        <td>${h(account.email_display)}${account.staff_id === req.staffId ? ' (you)' : ''}</td>
+        <td>${h(invitations.roles[account.role])}</td>
+        <td>${account.created_at ? `<time datetime="${h(new Date(account.created_at).toISOString())}">${h(formatDate.format(new Date(account.created_at)))}</time>` : 'Unknown'}</td>
+        <td>${account.active ? 'Active' : 'Removed'}</td><td>${controls(account)}</td>
+      </tr>`).join('')}</tbody></table></div>`;
 }
 
 function registerAdminRoutes(app, layout) {
@@ -328,13 +370,17 @@ function registerAdminRoutes(app, layout) {
     }
     send(req, res, 'Staff portal', `<div class="staff-heading"><h2>${ownOnly(req.staff) ? 'My pending visits' : 'Pending visits'}</h2>${createLink(req)}</div>
       <p><a href="${visitList}?status=pending">View all ${ownOnly(req.staff) ? 'my ' : ''}pending visits</a></p>
-      ${pending.length ? visitTable(pending, 'Pending visits') : '<p>No visits are awaiting review.</p>'}
+      ${pending.length ? visitTable(pending, 'Pending visits', can(req.staff, 'inquiries.read')) : '<p>No visits are awaiting review.</p>'}
       ${showInquiries ? `<section class="staff-stack"><div class="staff-heading"><h2>Inquiries needing a response</h2>${can(req.staff, 'crm.manage') ? `<a href="${crm}?status=overdue">View overdue inquiries in CRM</a>` : ''}</div>
         <p>Flagged when five full business days have passed without a staff reply.</p>${overdue}</section>` : ''}`, portal);
   });
   app.get(portal + '/inquiries', (_req, res) => res.redirect(portal));
-  app.get(invite, staffAccess, requirePermission('staff.manage'), (req, res) =>
-    send(req, res, 'Invite user', invitationForm(req), invite));
+  const manageUsers = requirePermission('staff.manage');
+  app.get(users, staffAccess, manageUsers, async (req, res) =>
+    send(req, res, 'Users', usersPage(req, await listUsers()), users));
+  app.get(legacyInvite, staffAccess, manageUsers, (_req, res) => res.redirect(invite));
+  app.get(invite, staffAccess, manageUsers, (req, res) =>
+    send(req, res, 'Invite user', invitationForm(req), users));
   app.get(auditLog, staffAccess, requirePermission('audit.read'), async (req, res) => {
     const staffId = req.query.staff === undefined || req.query.staff === '' ? null : req.query.staff;
     if (staffId !== null && (typeof staffId !== 'string' || !/^[1-9]\d{0,18}$/.test(staffId)
@@ -419,21 +465,25 @@ function registerAdminRoutes(app, layout) {
       <p id="audit-timezone-note" aria-live="polite"></p>${table}${moreLink}`;
     res.send(staffPage(layout, req, 'Audit log', body, auditLog, '<script src="/admin-audit-log.js" defer></script>'));
   });
-  app.post(invite, staffAccess, requirePermission('staff.manage'), checkCsrf, async (req, res) => {
+  app.post([invite, legacyInvite], staffAccess, manageUsers, checkCsrf, async (req, res) => {
     try {
       const result = await invitations.inviteStaff(req.body, req.staff.staff_id);
       res.redirect(303, invite + '?sent=' + (result === 'sent' ? 'yes' : 'already'));
     } catch (error) {
       const { status, message } = responseError(error);
       if (status === 500) throw error;
-      send(req, res.status(status), 'Invite user', invitationForm(req, message), invite);
+      send(req, res.status(status), 'Invite user', invitationForm(req, message), users);
     }
+  });
+  app.post(users + '/:id', staffAccess, manageUsers, checkCsrf, async (req, res) => {
+    const updated = await makeAccountChange(req.params.id, req.body, req.staffId);
+    res.redirect(303, users + '?updated=' + updated);
   });
   app.get(visitList, staffAccess, async (req, res) => {
     const status = typeof req.query.status === 'string' && Object.hasOwn(visits.visitStatuses, req.query.status) ? req.query.status : null;
     const before = req.query.before ? checkId(req.query.before) : null;
     const rows = await visits.listVisits(ownOnly(req.staff), status, before);
-    send(req, res, ownOnly(req.staff) ? 'My visits' : 'Visits', `<div class="staff-heading"><h2>Visit records</h2>${createLink(req)}</div>${listing(rows, status)}`, visitList);
+    send(req, res, ownOnly(req.staff) ? 'My visits' : 'Visits', `<div class="staff-heading"><h2>Visit records</h2>${createLink(req)}</div>${listing(rows, status, can(req.staff, 'inquiries.read'))}`, visitList);
   });
   app.get(newVisit, staffAccess, requireCreator, async (req, res) => {
     send(req, res, 'Log a visit', visitForm(req, await visits.visitOptions()), visitList);

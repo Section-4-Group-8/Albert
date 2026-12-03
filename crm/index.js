@@ -23,7 +23,21 @@ const assets = `
   <script src="/cms-uploads.js" defer></script>
   <script src="/crm.js" defer></script>`;
 const pageSize = 25;
-const adminOnly = requirePermission('crm.manage');
+const readCrm = requirePermission('crm.read');
+const editCrm = requirePermission('crm.manage');
+const deleteCrm = requirePermission('crm.delete');
+const privateDetails = req => can(req.staff, 'inquiries.read');
+
+function redactInquiry(item) {
+  const { inquiry_id, inquiry_type, submitted_at, status, needs_response, pillars, supports, opportunity_title, university_project } = item;
+  return { inquiry_id, name: 'Inquiry #' + inquiry_id, inquiry_type, submitted_at, status, needs_response, pillars,
+    supports, opportunity_title, university_project };
+}
+
+function redactVisit(row) {
+  const { recorder, consents, consent_count, consent_review_complete, ...visible } = row;
+  return visible;
+}
 const management = requirePermission('records.manage');
 const regularJson = json({ limit: '28kb' });
 const profileJson = json({ limit: '1050kb' });
@@ -45,41 +59,48 @@ function checkApiCsrf(req, res, next) {
 }
 
 function registerCrmRoutes(app, route, send) {
-  app.get(route, staffAccess, management, (req, res) => send(req, res, body, assets));
+  app.get(route, staffAccess, readCrm, (req, res) => send(req, res, body, assets));
   const api = Router();
-  api.use(staffAccess);
-  api.get('/me', management, (req, res) => res.json({
-    email: req.session.identity.email, csrf: req.session.csrf, fullAccess: can(req.staff, 'crm.manage'),
+  api.use(staffAccess, readCrm);
+  api.get('/me', (req, res) => res.json({
+    email: req.session.identity.email, csrf: req.session.csrf, role: req.staff.role,
+    canEdit: can(req.staff, 'crm.manage'), canDelete: can(req.staff, 'crm.delete'), canExport: can(req.staff, 'crm.export'),
+    canCreateVisits: can(req.staff, 'visits.create'),
   }));
-  api.get('/documents', requirePermission('content.edit'), async (req, res) => {
+  api.get('/documents', requirePermission('content.read'), async (req, res) => {
     res.json({ html: await renderCrmDocuments(req) });
   });
-  api.get('/records/:type', management, async (req, res) => {
-    sendPage(res, await listManagedRecords(req.params.type, req.query, pageSize + 1, pageOffset(req.query.page)));
+  api.get('/records/:type', requirePermission('records.read'), async (req, res) => {
+    sendPage(res, await listManagedRecords(req.params.type, req.query, pageSize + 1, pageOffset(req.query.page), privateDetails(req)));
   });
   api.post('/records/:type', management, regularJson, checkApiCsrf, async (req, res) => {
-    await manageRecords(req.params.type, req.body, req.staffId);
+    await manageRecords(req.params.type, req.body, req.staff);
     res.sendStatus(204);
   });
-  api.use(adminOnly, (req, res, next) => {
+  api.use((req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD') return next();
+    return editCrm(req, res, next);
+  }, (req, res, next) => {
     const writesProfile = /^(POST|PATCH)$/.test(req.method) && /^\/(?:businesses|projects)(?:\/\d+)?\/?$/i.test(req.path);
     return (writesProfile ? profileJson : regularJson)(req, res, next);
   }, checkApiCsrf);
-  api.get('/options', async (_req, res) => {
+  api.get('/options', async (req, res) => {
     const pool = getPool();
     const [staff, ranges] = await Promise.all([
-      pool.query(`SELECT staff_id, email_display AS email, role, active
+      privateDetails(req) ? pool.query(`SELECT staff_id, email_display AS email, role, active
         FROM public.staff_user
         WHERE role IN ('admin', 'editor', 'field_staff')
            OR EXISTS (SELECT FROM public.field_entry WHERE recorder_id=staff_id)
            OR EXISTS (SELECT FROM public.crm_record WHERE owner_id=staff_id)
-        ORDER BY email_display, staff_id`),
+        ORDER BY email_display, staff_id`) : { rows: [] },
       pool.query(`SELECT range_code AS code, label FROM public.giving_range WHERE active ORDER BY display_order`),
     ]);
     res.json({ staff: staff.rows, ranges: ranges.rows });
   });
   api.get('/inquiries', async (req, res) => {
-    sendPage(res, await inquiries.list(getPool(), req.query, pageSize + 1, pageOffset(req.query.page)));
+    if (!privateDetails(req) && req.query.owner) rules.fail(403, 'Inquiry owner details are restricted.');
+    const items = await inquiries.list(getPool(), req.query, pageSize + 1, pageOffset(req.query.page));
+    sendPage(res, privateDetails(req) ? items : items.map(redactInquiry));
   });
   api.get('/university-projects', async (req, res) => {
     const status = req.query.status
@@ -101,13 +122,14 @@ function registerCrmRoutes(app, route, send) {
     res.status(201).json({ id });
   });
   api.get('/inquiries/:id', async (req, res) => {
-    res.json(await inquiries.detail(getPool(), rules.id(req.params.id)));
+    const item = await inquiries.detail(getPool(), rules.id(req.params.id));
+    res.json(privateDetails(req) ? item : redactInquiry(item));
   });
   api.patch('/inquiries/:id', async (req, res) => {
     await inquiries.update(getPool(), rules.id(req.params.id), req.body, req.staff);
     res.sendStatus(204);
   });
-  api.delete('/inquiries/:id', async (req, res) => {
+  api.delete('/inquiries/:id', deleteCrm, async (req, res) => {
     await inquiries.archive(getPool(), rules.id(req.params.id), req.staff);
     res.sendStatus(204);
   });
@@ -119,7 +141,7 @@ function registerCrmRoutes(app, route, send) {
   };
   api.post('/inquiries/:id/notes', note);
   api.patch('/inquiries/:id/notes/:note', note);
-  api.delete('/inquiries/:id/notes/:note', note);
+  api.delete('/inquiries/:id/notes/:note', deleteCrm, note);
   const contact = async (req, res) => {
     await inquiries.changeContact(getPool(), rules.id(req.params.id),
       req.params.contact ? rules.id(req.params.contact) : null, req.method, req.body, req.staff);
@@ -127,7 +149,7 @@ function registerCrmRoutes(app, route, send) {
   };
   api.post('/inquiries/:id/contacts', contact);
   api.patch('/inquiries/:id/contacts/:contact', contact);
-  api.delete('/inquiries/:id/contacts/:contact', contact);
+  api.delete('/inquiries/:id/contacts/:contact', deleteCrm, contact);
 
   for (const [path, records] of [['/businesses', businesses], ['/projects', businesses.projects]]) {
     api.get(path, async (req, res) => {
@@ -156,6 +178,7 @@ function registerCrmRoutes(app, route, send) {
     api.get(section, async (req, res) => {
       const offset = pageOffset(req.query.page);
       const query = req.query;
+      if (!privateDetails(req) && query.rep) rules.fail(403, 'Recorder details are restricted.');
       const filters = {
         recorder: query.rep ? rules.id(query.rep) : null,
         status: query.status ? rules.choice(query.status, Object.keys(visits.visitStatuses), 'status') : null,
@@ -165,7 +188,8 @@ function registerCrmRoutes(app, route, send) {
         before: query.to ? rules.date(query.to) : null,
         initiative: !photos && query.initiative ? rules.id(query.initiative) : null,
       };
-      sendPage(res, await visits.browseVisits(filters, photos, pageSize + 1, offset));
+      const rows = await visits.browseVisits(filters, photos, pageSize + 1, offset);
+      sendPage(res, privateDetails(req) ? rows : rows.map(redactVisit));
     });
   }
 

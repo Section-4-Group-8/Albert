@@ -5,7 +5,7 @@ const { validVisitJpeg } = require('./admin-visit-data');
 const { photoName } = require('./visit-photo-data');
 const { uuid } = require('./crm/rules');
 const { checkCsrf, staffAccess } = require('./project-auth');
-const { requirePermission } = require('./staff-permissions');
+const { can, requirePermission } = require('./staff-permissions');
 const { responseError } = require('./request-errors');
 const { escapeHtml: h, httpError, input, transaction } = require('./site-data');
 const cms = require('./cms-data');
@@ -56,7 +56,7 @@ async function renderCrmDocuments(req) {
   const sections = await Promise.all(Object.keys(categories).map(key => cms.readSection('accountability', key)));
   return sections.map(model => `<section class="staff-panel staff-stack"><h2>${categories[model.section.key]}</h2>
       <p><a href="/admin/content/accountability/${model.section.key}">Review, edit or publish this section</a></p>
-      <form class="staff-stack" data-upload="pdf" method="post" action="/admin/crm/documents/${model.section.key}">
+      ${can(req.staff, 'content.edit') ? `<form class="staff-stack" data-upload="pdf" method="post" action="/admin/crm/documents/${model.section.key}">
         ${token(req)}<input type="hidden" name="latest" value="${h(model.latestId)}">
         <label class="staff-field">Document to replace <select name="replace"><option value="">Add a new document</option>
           ${model.assets.filter(item => item.item_type === 'document').map(item =>
@@ -64,11 +64,14 @@ async function renderCrmDocuments(req) {
         <label class="staff-field">Public document title <input name="title" maxlength="180" required></label>
         <label class="staff-field">PDF file (up to 10 MB) <input name="file" type="file" accept=".pdf,application/pdf" required></label>
         <p data-upload-error role="alert" hidden></p><div><button class="button">Save PDF to draft</button></div>
-      </form></section>`).join('');
+      </form>` : `<ul>${model.assets.filter(item => item.storage_key?.startsWith('accountability-pdf/')).map(item =>
+        `<li><a href="/admin/content/uploads/pdf/${h(item.item_id)}">${h(item.alt_text)}</a></li>`).join('')}</ul>`}
+      </section>`).join('');
 }
 
 function registerCmsUploads(app, send) {
   const access = [staffAccess, requirePermission('content.edit')];
+  const readUploads = [staffAccess, requirePermission('content.read')];
   const preview = root + '/pdf';
   const jsonWrite = handler => async (req, res) => {
     try {
@@ -79,7 +82,7 @@ function registerCmsUploads(app, send) {
       res.status(status).json({ error: message });
     }
   };
-  app.get(root, ...access, async (req, res) => {
+  app.get(root, ...readUploads, async (req, res) => {
     const search = input(req.query.q, 'photo name', 120, false) || '';
     const offset = req.query.offset ? Number(req.query.offset) : 0;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) throw httpError(400, 'Invalid page.');
@@ -96,11 +99,17 @@ function registerCmsUploads(app, send) {
       ${photos.rows.length > 50 ? `<a href="${page(offset + 50)}">Next page</a>` : ''}</p></section>`);
   });
 
-  app.get(root + '/photos/:id', ...access, async (req, res) => {
+  app.get(root + '/photos/:id', ...readUploads, async (req, res) => {
     const id = uuid(req.params.id);
     const { rows: [item] } = await getPool().query(`SELECT photo_name, alt_text, withdrawn_at, media_revision
       FROM business_photo_upload WHERE upload_id=$1`, [id]);
     if (!item) throw httpError(404, 'Photo not found.');
+    if (!can(req.staff, 'content.edit')) {
+      return send(req, res, item.photo_name, `<p><a href="${root}#crm-uploads">Back to CRM photo uploads</a></p>
+        ${item.withdrawn_at ? '<p>This photo has been withdrawn.</p>' :
+          `<img class="staff-photo" src="${root}/photos/${id}/image" alt="${h(item.alt_text)}">
+          <p>${h(item.alt_text)}</p>`}`);
+    }
     const fields = token(req) + `<input type="hidden" name="revision" value="${h(item.media_revision)}">`;
     send(req, res, item.photo_name, `<p><a href="${root}#crm-uploads">Back to CRM photo uploads</a></p>
       ${req.query.saved === '1' ? '<p class="staff-notice" role="status">Changes saved.</p>' : ''}
@@ -115,13 +124,13 @@ function registerCmsUploads(app, send) {
           <label><input type="checkbox" name="approved" value="1" required> I have permission to publish this photo and the consent of any identifiable people.</label>
           <p data-upload-error role="alert" hidden></p><div><button class="button">Replace photo</button></div>
         </form></section>
-        <section class="staff-panel staff-stack"><h2>Withdraw photo</h2>
+        ${can(req.staff, 'photos.withdraw') ? `<section class="staff-panel staff-stack"><h2>Withdraw photo</h2>
           <p>Withdrawal removes this upload everywhere it is attached.</p>
           <form method="post" action="${root}/photos/${id}/withdraw">${fields}
             <label><input type="checkbox" name="confirm" value="1" required> Confirm withdrawal</label>
-            <button class="button">Withdraw photo</button></form></section>`}`);
+            <button class="button">Withdraw photo</button></form></section>` : ''}`}`);
   });
-  app.get(root + '/photos/:id/image', ...access, async (req, res) => {
+  app.get(root + '/photos/:id/image', ...readUploads, async (req, res) => {
     const { rows: [row] } = await getPool().query('SELECT jpeg FROM business_photo_upload WHERE upload_id=$1 AND withdrawn_at IS NULL',
       [uuid(req.params.id)]);
     if (!row) throw httpError(404, 'Photo not found.');
@@ -132,7 +141,7 @@ function registerCmsUploads(app, send) {
     await changePhoto(id, req.body, req.staffId, false);
     return `${root}/photos/${id}?saved=1`;
   }));
-  app.post(root + '/photos/:id/withdraw', ...access, checkCsrf, async (req, res) => {
+  app.post(root + '/photos/:id/withdraw', staffAccess, requirePermission('photos.withdraw'), checkCsrf, async (req, res) => {
     if (req.body.confirm !== '1') throw httpError(400, 'Confirm withdrawal before continuing.');
     const id = uuid(req.params.id);
     await changePhoto(id, req.body, req.staffId, true);

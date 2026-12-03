@@ -251,7 +251,7 @@ function milestoneMarkup(items, id, csrf, reviewing, { mayReport, mayManage, pro
   }).join('')}</div>`;
 }
 
-function applicationOverview(item) {
+function applicationOverview(item, maySeeContacts) {
   let receipt = '';
   if (item.receipt_sent_at) receipt = '<p>Email copy sent.</p>';
   else if (item.receipt_attempt_count != null) {
@@ -261,7 +261,7 @@ function applicationOverview(item) {
   return `<section class="staff-panel staff-stack">
     <div class="staff-heading"><h2>Application</h2><span class="staff-status ${h(item.status)}">${statusLabel[item.status]}</span></div>
     <p><strong>${h(item.team_name)}</strong> · ${h(item.university_name)}${item.submitted_on ? ' · ' + displayDate(item.submitted_on) : ''}</p>
-    ${item.lead_name ? `<p>${h(item.lead_name)}${item.email_display ? ' · ' + h(item.email_display) : ''}
+    ${maySeeContacts && item.lead_name ? `<p>${h(item.lead_name)}${item.email_display ? ' · ' + h(item.email_display) : ''}
       ${item.phone ? ' · ' + h(item.phone) : ''}</p>` : ''}
     ${receipt}
     ${item.public_title ? `<p>Public project name · ${h(item.public_title)}</p>` : ''}
@@ -371,7 +371,7 @@ function registerUniversityRoutes(app, { readView, renderPage, layout = readView
     </section>` : '';
     if (reviewing) {
       const body = `<p><a href="${admin}">Back to university applications</a>${feedback ? ` · <a href="${admin}/${id}">Reload latest application</a>` : ''}</p>
-        ${!inlineFeedback ? formError(feedback) : ''}${applicationOverview(item)}${rubricSection(id, item, criteria, scores, req)}
+        ${!inlineFeedback ? formError(feedback) : ''}${applicationOverview(item, can(req.staff, 'inquiries.read'))}${rubricSection(id, item, criteria, scores, req)}
         ${plans || (canApprove ? approvalSection(id, item, scores, req.session.csrf, feedback?.action === 'review' ? feedback : null) : milestonePlaceholder(item.status))}`;
       return sendStaff(req, res, item.title, body);
     }

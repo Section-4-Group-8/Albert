@@ -12,7 +12,8 @@ first. Then apply `database/site-integration.sql`, `database/admin-visits.sql`,
 `database/university-project-workflow.sql`, `database/audit-logging.sql`,
 `database/university-milestone-editing.sql`, `database/field-offline.sql`,
 `database/field-edit-delete.sql`, `database/cms-grants.sql`, `database/crm-businesses.sql`,
-`database/crm-projects.sql`, `database/staff-record-management.sql`, and `database/seed.sql`
+`database/crm-projects.sql`, `database/staff-record-management.sql`,
+`database/staff-user-management.sql`, and `database/seed.sql`
 in that order. On an existing database, apply the missing migrations before deploying
 the updated app. Use a login with membership in `srca_app_role` for the web server.
 
@@ -154,43 +155,32 @@ Before sharing the portal, use a test invitation to confirm initial setup with
 the email verification code, then sign out and confirm that a new sign-in
 requires both the password and another email code.
 
-### Send staff invitations from Albert
+### Manage staff accounts
 
-An existing admin can open **Invite user** at `/admin/staff/invite`, enter an
-email address, and choose **Admin**, **Staff** (`field_staff`), or **Viewer**.
-Albert creates the PostgreSQL staff record, then asks Cognito to email the
-temporary password. Existing staff records cannot be reassigned through the
-form. If sending fails, retry with the same email and role. Ask the recipient
-to use the latest invitation if an uncertain delivery caused a resend.
+Open **Admin → Users** to see each account’s email, role, creation date and access
+status. Use **Invite user** to choose Admin, Editor, Field Staff, or Viewer. SES
+emails the assigned role, the sign-in link for that role, and a temporary password.
+**Password recovery** creates and emails a new temporary password through SES.
+Cognito requires a password change during sign-in. Role changes and revocation
+apply to existing online sessions. Deleting a user removes staff access and
+disables the linked Cognito profile while retaining their work and audit history.
 
-1. Apply `database/staff-invitations.sql` as the RDS schema owner after the
-   existing admin visit migration. Bootstrap the first admin using the
-   Cognito and PostgreSQL steps above.
-2. Verify `aws --version` is available to the Beanstalk application on its EC2
-   instances. The Amazon Linux 2023 platform includes the AWS CLI. Grant the
-   Beanstalk **EC2 instance profile role** `cognito-idp:AdminCreateUser` and
-   `cognito-idp:AdminGetUser` on the **staff user pool ARN only**. The app uses
-   the instance role for the AWS calls.
-3. In the staff pool, edit the **Invitation message** template. Keep the
-   `{username}` and `{####}` placeholders and include
-   `https://srca.4-08.is404.net/admin/login` as the link to finish setup.
-4. Set `STAFF_INVITATIONS_ENABLED=true` in Beanstalk and deploy. Send a test
-   invitation and verify that the recipient receives the email, changes the
-   temporary password, completes email MFA, and sees the expected role.
-
-In step 2, use the full ARN from the staff Cognito pool's **Overview** in
-this IAM policy. Attach it to the EC2 instance profile role.
-
-```json
-{
-  "Version": "2012-10-17",
-  "Statement": [{
-    "Effect": "Allow",
-    "Action": ["cognito-idp:AdminCreateUser", "cognito-idp:AdminGetUser"],
-    "Resource": "arn:aws:cognito-idp:ap-southeast-2:ACCOUNT_ID:userpool/STAFF_POOL_ID"
-  }]
-}
-```
+1. Apply `database/staff-user-management.sql` to RDS before deploying. It requires
+   `database/staff-invitations.sql` and `database/audit-logging.sql`. The roster uses
+   the original invitation audit date or a matching Cognito creation date for
+   older accounts. Where both are unavailable, it shows **Unknown**.
+2. Ensure the AWS CLI is available on the Beanstalk instances. Grant these actions
+   to the **EC2 instance profile role** on the staff Cognito user pool ARN only:
+   `cognito-idp:AdminCreateUser`, `cognito-idp:AdminGetUser`,
+   `cognito-idp:AdminSetUserPassword`, `cognito-idp:AdminUpdateUserAttributes`,
+   `cognito-idp:AdminUserGlobalSignOut`, and `cognito-idp:AdminDisableUser`.
+3. Give the same role `ses:SendEmail` on the verified SES sender identity.
+   Set `STAFF_MAIL_FROM` to the sender address, or use the existing `CRM_MAIL_FROM`.
+   Set `STAFF_INVITATIONS_ENABLED=true` to enable invitations. The app uses the
+   existing `STAFF_COGNITO_ISSUER` and `SRCA_SITE_ORIGIN`.
+4. Test invitations and recovery with an authorized test address. Sign in using
+   the temporary password, complete the password change and configured MFA,
+   and check that the account can access only its assigned app and actions.
 
 Visits start as pending. Approval makes the selected visit revision eligible
 for public site views. Rejecting it or returning it to pending removes that
@@ -207,8 +197,8 @@ the KPIs and the CRM placeholder.
 
 ### Field app sign-in
 
-Share **/field** with staff. It uses the same Cognito managed login and invited
-accounts as the admin portal. Cognito returns staff to `/field/` after sign-in.
+Share **/field** with field staff and admins. It uses the staff Cognito managed
+login and returns authorized users to `/field/` after sign-in.
 
 In the existing staff Cognito app client, add
 `<SRCA_SITE_ORIGIN>/field/auth/callback` to **Allowed callback URLs** and

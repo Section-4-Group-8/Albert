@@ -13,15 +13,27 @@ function fixture({ deliveryFails = false, createCollision = false, status = 'FOR
   const audits = [];
   const attributes = [{ Name: 'sub', Value: subject }, { Name: 'email', Value: email }];
   const profile = { Username: username, Enabled: true, UserStatus: status };
-  const provider = async (command, target, args = []) => {
+  let credential;
+  const emails = [];
+  const provider = async (command, target, args = [], input) => {
     calls.push([command, target, args]);
     if (command === 'admin-get-user') return { ...profile, UserAttributes: attributes };
-    if (args.includes('RESEND')) {
-      assert.equal(target, email, 'Cognito requires an email as the username on resend in the staff pool');
-      assert.equal(record?.identity_provider_subject, subject, 'commit the staff record before sending');
-      if (deliveryFails) throw new Error('Test delivery failure');
-    } else if (createCollision) return null;
+    if (command === 'admin-set-user-password') {
+      assert.equal(target, username);
+      assert.equal(input.Permanent, false);
+      credential = input.Password;
+      return {};
+    }
+    if (command === 'admin-update-user-attributes') return {};
+    if (createCollision) return null;
     return { User: { ...profile, Attributes: attributes } };
+  };
+  const deliver = async message => {
+    assert.equal(record?.identity_provider_subject, subject, 'commit the staff record before sending');
+    assert.equal(message.password, credential);
+    assert.equal(message.role, record.role);
+    if (deliveryFails) throw new Error('Test delivery failure');
+    emails.push({ email: message.email, role: message.role });
   };
   const transact = async work => {
     const changes = { ...record };
@@ -46,7 +58,7 @@ function fixture({ deliveryFails = false, createCollision = false, status = 'FOR
     return result;
   };
   return {
-    invite: makeInviter({ transact, provider }), calls, audits,
+    invite: makeInviter({ transact, provider, deliver }), calls, audits, emails,
     get record() { return record; },
     restoreDelivery() { deliveryFails = false; },
   };
@@ -70,20 +82,19 @@ test('classifies structured, enhanced, and legacy CLI failures without logging r
   assert.equal(cognitoFailureCode({ code: 'ENOENT' }), 'ENOENT');
 });
 
-test('provisions and audits the selected staff role before asking Cognito to email', async () => {
+test('provisions the selected role before delivering a forced-change password through SES', async () => {
   const flow = fixture();
   assert.equal(await flow.invite(form, '1'), 'sent');
-  assert.deepEqual(flow.calls.map(call => call[0]), ['admin-create-user', 'admin-get-user', 'admin-create-user']);
+  assert.deepEqual(flow.calls.map(call => call[0]), [
+    'admin-create-user', 'admin-get-user', 'admin-set-user-password', 'admin-update-user-attributes',
+  ]);
   assert.equal(flow.calls[0][1], email);
   assert.ok(flow.calls[0][2].includes('SUPPRESS'));
   assert.equal(flow.calls[1][1], username);
-  assert.deepEqual(flow.calls.at(-1), ['admin-create-user', email, [
-    '--user-attributes', JSON.stringify([{ Name: 'email', Value: email }]),
-    '--message-action', 'RESEND', '--desired-delivery-mediums', 'EMAIL',
-  ]]);
+  assert.deepEqual(flow.emails, [{ email, role: 'field_staff' }]);
   assert.deepEqual(flow.audits.map(row => row[2]), ['staff_invitation_prepared', 'staff_invitation_sent']);
   assert.equal(await flow.invite(form, '1'), 'already-sent');
-  assert.equal(flow.calls.length, 3);
+  assert.equal(flow.calls.length, 4);
 });
 
 test('a delivery error can be retried without granting a different role or creating another user', async () => {
@@ -99,7 +110,7 @@ test('a delivery error can be retried without granting a different role or creat
 
 test('validates input and only recovers an existing Cognito profile pending password setup', async () => {
   const blocked = fixture({ createCollision: true, status: 'CONFIRMED' });
-  await assert.rejects(blocked.invite({ ...form, role: 'editor' }, '1'), { status: 400 });
+  await assert.rejects(blocked.invite({ ...form, role: 'unknown' }, '1'), { status: 400 });
   await assert.rejects(blocked.invite({ ...form, email: '--profile' }, '1'), { status: 400 });
   assert.equal(blocked.calls.length, 0);
   await assert.rejects(blocked.invite(form, '1'), { status: 409 });

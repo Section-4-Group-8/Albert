@@ -10,6 +10,7 @@
   const labels = { visit:'Project visit', people_served:'People served', business_metrics:'Business metrics' };
   const statuses = { draft:'Draft on phone', queued:'Saved on this phone · not sent', syncRequested:'Sync requested · waiting for connection', synced:'Sent for review',
     conflict:'Conflicting edit · with reviewer', blocked:'Needs attention', approved:'Approved', rejected:'Rejected', pending:'Pending review' };
+  let canDeleteRemote = false;
   let owner, context, current, strokes = [], tracing = false, consentPhoto, consentUrl;
   let photoUrls = [];
   let writes = Promise.resolve();
@@ -67,11 +68,18 @@
 
   async function getContext() {
     const previous = await store.getDevice('owner');
+    canDeleteRemote = false;
     owner = previous;
     if (!navigator.onLine) return owner && store.getDevice('context:' + owner);
     let session;
     try { session = await store.api('session'); }
     catch (error) {
+      if (error.status === 403) {
+        if (owner) await store.setDevice('context:' + owner, null);
+        await store.setDevice('owner', null);
+        owner = null;
+        throw error;
+      }
       const cached = owner && await store.getDevice('context:' + owner);
       if (cached) {
         message(error.status === 401
@@ -82,10 +90,13 @@
       throw error;
     }
     owner = session.owner;
+    canDeleteRemote = session.canDelete === true;
     await store.setDevice('owner',owner);
     try {
       const data = await store.api('bootstrap');
-      await store.setDevice('context:' + owner,data);
+      await store.setDevice('context:' + owner, {
+        ...data, records: data.records.filter(record => String(record.recorder_id) === owner),
+      });
       return data;
     } catch (error) {
       const cached = await store.getDevice('context:' + owner);
@@ -102,7 +113,7 @@
   }
 
   async function dashboard() {
-    const local = await store.entries(owner);
+    const local = (await store.entries(owner)).filter(item => !item.requiresAdmin || canDeleteRemote);
     const entries = byId('entry-list');
     entries.replaceChildren();
     const known = new Set();
@@ -112,6 +123,7 @@
       { key:'waiting', title:'Waiting to sync' },
       { key:'pending', title:'Pending review' },
       { key:'approved', title:'Approved' },
+      { key:'archived', title:'Archived' },
     ];
     const cards = new Map(groups.map(group => [group.key, []]));
     const groupFor = status => {
@@ -126,8 +138,8 @@
     const ordered = [...local].sort((a,b) => b.savedAt-a.savedAt);
     for (const item of ordered) {
       const remote = context.records.find(record => record.entry_id === item.entry);
-      if (remote && (item.status === 'synced' ||
-          (item.status === 'conflict' && remote.conflicts && !remote.conflicts.includes(item.revision)))) continue;
+      if (remote?.field_archived_at || (remote && (item.status === 'synced' ||
+          (item.status === 'conflict' && remote.conflicts && !remote.conflicts.includes(item.revision))))) continue;
       known.add(item.entry);
       const status = item.status === 'queued' && item.syncRequested ? 'syncRequested' : item.status;
       cards.get(groupFor(status)).push({
@@ -137,10 +149,13 @@
       });
     }
     for (const record of context.records) {
-      if (!known.has(record.entry_id)) cards.get(groupFor(record.status)).push({
+      if (known.has(record.entry_id)) continue;
+      const archived = Boolean(record.field_archived_at);
+      cards.get(archived ? 'archived' : groupFor(record.status)).push({
         id:record.entry_id, title:record.initiative, date:record.observed_on,
-        status:record.status, editable:true, deletable:record.status === 'pending',
-        has_business_metrics:record.has_business_metrics, has_service_metrics:record.has_service_metrics,
+        status:archived ? 'Archived' : record.status, editable:!archived,
+        deletable:!archived && canDeleteRemote && record.status === 'pending',
+        details:archived ? record.note : null,
       });
     }
     let hasEntries = false;
@@ -154,14 +169,14 @@
       heading.id = 'entries-group-' + group.key;
       section.append(heading);
       for (const item of items) {
-        addCard(section,item.id,item.title,item.date,item.status,item.editable,item.error,item.deletable);
+        addCard(section,item.id,item.title,item.date,item.status,item.editable,item.error,item.deletable,item.details);
       }
       entries.append(section);
     }
     if (!hasEntries) entries.append(html('p','Your saved entries will appear here.','empty'));
   }
 
-  function addCard(container, id, title, date, status, editable, error, deletable) {
+  function addCard(container, id, title, date, status, editable, error, deletable, details) {
     const card = html('article',null,'entry');
     const row = html('div',null,'entry-card');
     const info = html('div');
@@ -177,6 +192,11 @@
     row.append(info,actions);
     card.append(row);
     if (error) card.append(html('p','Why it needs attention: ' + error,'entry-error'));
+    if (details) {
+      const note = html('details');
+      note.append(html('summary','Visit note'),html('p',details));
+      card.append(note);
+    }
     container.append(card);
   }
 
@@ -226,7 +246,11 @@
     const id = new URLSearchParams(location.search).get('id');
     let repairSavedPhotos = false;
     if (id) {
+      if (context.records.some(record => record.entry_id === id && record.field_archived_at)) {
+        throw new Error('Archived entries cannot be edited.');
+      }
       const saved = await store.read(owner,id);
+      if (saved?.requiresAdmin && !canDeleteRemote) throw new Error('This visit requires an administrator connection.');
       if (saved && ['draft','blocked'].includes(saved.status)) {
         current = { ...saved, status:'draft' };
         repairSavedPhotos = saved.status === 'blocked';
@@ -237,6 +261,7 @@
         }
         current = {
           owner, entry:id, revision:uniqueId(), base:record.revision_id, status:'draft',
+          requiresAdmin: String(record.recorder_id ?? owner) !== owner,
           allowClassificationChange:record.status === 'pending' && !record.public_revision_id,
           has_business_metrics:record.has_business_metrics, has_service_metrics:record.has_service_metrics,
           fields:{ type:record.entry_type, initiative:record.initiative_id, site:record.site_id, date:record.observed_on,

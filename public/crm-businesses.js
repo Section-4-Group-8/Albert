@@ -117,6 +117,22 @@
     const label = type === 'businesses' ? 'Business' : 'Project';
     const path = '/' + type + (id ? '/' + id : '');
     const item = id ? await request(path) : { photos: [] };
+    if (helpers.readOnly) {
+      showDialog(item.name, `<div class="field-stack" data-profile-readonly>
+        ${activitySummary(item, type, tableDate)}
+        <dl class="staff-facts">
+          <div><dt>Start date</dt><dd>${tableDate(item.started_on) || '-'}</dd></div>
+          <div><dt>Map location</dt><dd>${esc(item.map_place || '-')}</dd></div>
+          <div><dt>Coordinates</dt><dd>${esc([item.map_latitude, item.map_longitude].filter(value => value != null).join(', ') || '-')}</dd></div>
+        </dl>
+        <div class="crm-message">${esc(item.description)}</div>
+        <p class="crm-message">${esc(item[type === 'businesses' ? 'sustainability_progress' : 'progress'])}</p>
+        <div class="crm-photo-picker">${item.photos.map(photo =>
+          `<img loading="lazy" src="${esc(photo.url)}" alt="${esc(photo.alt)}">`).join('')}</div>
+      </div>`);
+      bindActivity(document.querySelector('[data-profile-readonly]'), item, type, helpers);
+      return;
+    }
     showDialog(id ? item.name : 'Add ' + label.toLowerCase(), `
       ${id ? activitySummary(item, type, tableDate) : ''}
       <form id="crm-profile-form">

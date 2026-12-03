@@ -5,7 +5,7 @@ const offline = require('./field-offline-data');
 const { responseError, logServerError } = require('./request-errors');
 const { checkCsrf, fieldAccess, fieldAppUrl, fieldLoginUrl, fieldSignedOutUrl,
   fieldPostOrigin, registerFieldAuth } = require('./project-auth');
-const { requirePermission } = require('./staff-permissions');
+const { can, requirePermission } = require('./staff-permissions');
 
 const head = [
   '<meta name="theme-color" content="#124b78">',
@@ -80,10 +80,10 @@ function registerFieldApp(app, { readView, layout }) {
     next();
   };
   app.get(fieldAppUrl + 'api/session', fieldAccess, canRecord, (req, res) => {
-    res.json({ owner: String(req.staff.staff_id), csrf: req.session.csrf });
+    res.json({ owner: String(req.staff.staff_id), csrf: req.session.csrf, canDelete: can(req.staff, 'field.delete') });
   });
   app.get(fieldAppUrl + 'api/bootstrap', fieldAccess, canRecord, async (req, res) => {
-    res.json(await offline.bootstrap(req.staff.staff_id));
+    res.json(await offline.bootstrap(req.staff.staff_id, req.staff.role));
   });
   app.put(fieldAppUrl + 'api/photos/:id/:part', photoChunkDiagnostics, fieldPostOrigin, fieldAccess, canRecord, csrfHeader, raw,
     async (req, res) => {
@@ -100,7 +100,7 @@ function registerFieldApp(app, { readView, layout }) {
   app.post(fieldAppUrl + 'api/entries', fieldPostOrigin, fieldAccess, canRecord, csrfHeader, json, async (req, res) => {
     res.json(await offline.syncEntry(req.staff, req.body));
   });
-  app.delete(fieldAppUrl + 'api/entries/:id', fieldPostOrigin, fieldAccess, canRecord, csrfHeader, async (req, res) => {
+  app.delete(fieldAppUrl + 'api/entries/:id', fieldPostOrigin, fieldAccess, requirePermission('field.delete'), csrfHeader, async (req, res) => {
     await offline.deletePendingEntry(req.staff, req.params.id);
     res.sendStatus(204);
   });

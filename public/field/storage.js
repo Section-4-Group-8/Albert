@@ -127,6 +127,7 @@
       throw Object.assign(new Error('Sign in as the staff member who recorded these entries.'), {status:401});
     }
     for (const entry of waiting.sort((a,b) => a.savedAt-b.savedAt)) {
+      if (entry.requiresAdmin && !current.canDelete) continue;
       try { await transfer(owner,current.csrf,entry); changed = true; }
       catch (error) {
         if ([400,404].includes(error.status)) {

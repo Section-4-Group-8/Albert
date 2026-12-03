@@ -2,50 +2,32 @@
 
 ## Current implementation
 
-Based on `main` commit `e42fde1` (Created admin dashboard). Reviewed December 1,
-2026 against the project brief: page 3 requires admin/editor/viewer staff roles,
-admin-only CRM CSV exports, and publishing by editor/admin; page 5 requires
-role-based access and MFA. The existing fourth role, `field_staff`, is retained
-as a separate restricted role so existing field accounts are not silently
-converted into office editors.
+Staff sign in through Cognito. The app matches the signed identity and verified
+email to an active database account on each request. Access and role changes
+apply to existing online sessions. Password recovery also invalidates earlier
+authentication times. The field app has a separate session and retains users'
+own locally cached records for offline work.
 
-The shared policy is `staff-permissions.js`. Authentication remains in
-`project-auth.js`: staff Cognito sign-in, signature/issuer/audience/nonce/expiry
-verification, separate staff sessions, and an active `public.staff_user` lookup
-matching both the verified email and identity-provider subject on every request.
-This change adds a recognized-role check before staff access is allowed.
-Account deactivation or role changes apply to the next request, including
-existing sessions. Roles in request bodies, query strings, or cached session
-properties are not trusted.
+## Enforced permissions
 
-## Enforced route matrix
-
-| Existing route / action | Admin | Editor | Viewer | Field staff |
+| Action | Admin | Editor | Viewer | Field Staff |
 | --- | --- | --- | --- | --- |
-| `/admin`, visit list/details/photos | All visits | All visits | All visits, read only | Own visits/photos only |
-| New visit form and `POST /admin/visits` | Yes | Yes | Denied | Yes |
-| `POST /admin/visits/:id/review` | Yes | Yes | Denied | Denied |
-| `POST /admin/visits/:id/photos/:photo/withdraw` | Yes | Yes | Denied | Denied |
-| `/admin/kpis` | Yes | Yes | Read only | Denied |
-| `/admin` overdue inquiries | Up to 100 overdue inquiries | Up to 100 assigned overdue inquiries | Denied | Denied |
-| Full CRM and CSV export (including overdue status filter) | Yes | Denied | Denied | Denied |
-| CRM record selection and Documents | Yes | Yes | Denied | Denied |
-| `/admin/university-projects` and application details | Read | Read | Read | Denied |
-| University rubric scoring and progress report entry | Yes | Yes | Denied | Denied |
-| Publish open problems, import earlier inquiries, decide applications, accept reports, and record funding | Yes | Denied | Denied | Denied |
+| Admin portal and CRM | Full | Read and edit | Read only | Denied |
+| Field app visits | All visits | Denied | Denied | Own visit history and editing |
+| Visit approval | Yes | Yes | Denied | Denied |
+| Visit photos | Yes | Yes | Yes | Own visit uploads |
+| Contact details and consent records | Yes | Yes | Denied | Own consent capture in the field |
+| Merge or restore CRM records | Yes | Yes | Denied | Denied |
+| Delete or archive server records, withdraw photos, or unpublish content | Yes | Denied | Denied | Denied |
+| Edit and publish website content | Yes | Yes | Denied | Denied |
+| Score applications and enter progress reports | Yes | Yes | Denied | Denied |
+| Edit posted problems or rubrics, decide applications, and manage funding | Yes | Denied | Denied | Denied |
+| Manage users, export CSV, or use AI-assisted CRM actions | Yes | Denied | Denied | Denied |
 
-Editors can review visits and withdraw photos. They can see consent records
-needed for that review, as admins do. Viewers cannot view those consent records
-through the visit detail page. University approvals include budgets and remain
-admin-only; this is a conservative project policy, not an explicit assignment
-mandate. No existing staff row or AWS permission has been changed.
-
-Permission checks run on direct server requests as well as controlling links and
-forms. Anonymous reads redirect to `/admin/login`; anonymous writes return 401;
-an authenticated but unauthorized role receives 403. A field account requesting
-another recorder's visit/photo receives 404. All protected writes still require
-the server session's CSRF token, even for admins. A missing field-staff identifier
-fails closed instead of becoming an unrestricted SQL filter.
+The server checks permissions even when a request bypasses the interface.
+Protected writes require a CSRF token from the active session. Field staff
+can edit eligible versions of their own visits. Archived visits remain visible
+as read-only history.
 
 ## Related work and limits
 
@@ -66,8 +48,7 @@ fails closed instead of becoming an unrestricted SQL filter.
   assigned to them. Apply
   [admin-inquiry-followup.sql](../database/admin-inquiry-followup.sql) as the
   database owner to grant the restricted app role read access to reply records.
-- MFA must be required and tested in the staff Cognito pool. No pool settings,
-  invitations, credentials, Secrets Manager resources, or RDS grants were changed.
+- MFA must be required and tested in the staff Cognito pool. The account workflow requires the Cognito and SES permissions documented in the README.
 - The separate restricted application database login remains deferred. This
   application policy does not make the current database connection least privilege.
 

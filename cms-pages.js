@@ -79,7 +79,7 @@ function detail(req, model, library, error) {
         — ${h(v.editor)}, ${h(date(v.created_at))}${edit ? `<form method="post" action="${route(model)}/versions/${h(v.version_id)}/restore">
           ${tokens}<button class="button" type="submit">Restore version ${h(v.version_number)} to draft</button></form>` : ''}</li>`).join('')}</ol>` : '<p>No saved versions yet. The original website content is still in use.</p>'}
     </section>
-    ${publish && publishedId !== '0' ? `<section class="staff-panel"><h2>Unpublish this section</h2><p>This removes the published version and restores the original website content.
+    ${can(req.staff, 'content.unpublish') && publishedId !== '0' ? `<section class="staff-panel"><h2>Unpublish this section</h2><p>This removes the published version and restores the original website content.
       For a business description, the business may disappear from public listings if it has no published field records.</p>
       <form method="post" action="${route(model)}/unpublish">${tokens}<button class="button" type="submit">Unpublish section</button></form></section>` : ''}`;
 }
@@ -114,7 +114,7 @@ function registerCmsRoutes(app, layout, renderPreview) {
       res.redirect(303, `${root}/${encodeURIComponent(req.params.slug)}/${encodeURIComponent(req.params.key)}?${action === 'publish' ? 'published' : 'saved'}=1`);
     });
   }
-  app.post(root + '/:slug/:key/unpublish', ...publish, async (req, res) => {
+  app.post(root + '/:slug/:key/unpublish', staffAccess, requirePermission('content.unpublish'), checkCsrf, async (req, res) => {
     await data.unpublish(req.params.slug, req.params.key, req.body, req.staffId);
     res.redirect(303, `${root}/${encodeURIComponent(req.params.slug)}/${encodeURIComponent(req.params.key)}?unpublished=1`);
   });

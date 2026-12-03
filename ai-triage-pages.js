@@ -107,7 +107,7 @@ function render(req, model, error) {
     <section class="triage-history" aria-label="Classification review and history"><h2>Classification history</h2>${model.runs.length?model.runs.map(run=>historyCard(req,model,run,url)).join(''):'<div class="triage-card"><h3>Ready when you are</h3><p>Prepare a privacy-reviewed summary to generate the first suggestion, or classify this inquiry manually in CRM.</p></div>'}</section></div></div>`;
 }
 function registerAiTriage(app,layout) {
-  const guards = [staffAccess,requirePermission('crm.manage')];
+  const guards = [staffAccess,requirePermission('crm.ai')];
   const route = root + '/:id/triage';
   const send = (req,res,model,error) => res.send(staffPage(layout,req,'AI inquiry classification',render(req,model,error),'/admin/crm','<link rel="stylesheet" href="/ai-triage.css">'));
   const failure = async(req,res,error) => {

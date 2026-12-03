@@ -132,9 +132,8 @@ async function getVisit(id, recorderId, includeConsent = false) {
     LEFT JOIN service_metrics sm ON sm.revision_id=r.revision_id
     LEFT JOIN business_metrics bm ON bm.revision_id=r.revision_id
     WHERE f.entry_type IN ${recordedTypes} AND f.entry_id=$1
-      AND (f.field_archived_at IS NULL OR $3::boolean)
       AND ($2::bigint IS NULL OR f.recorder_id = $2)
-  `, [id, recorderId, includeConsent]);
+  `, [id, recorderId]);
   if (!visit) throw httpError(404, 'Visit not found.');
   visit.photos = (await getPool().query(`
     SELECT p.item_id, p.alt_text, p.withdrawn_at IS NOT NULL AS withdrawn,

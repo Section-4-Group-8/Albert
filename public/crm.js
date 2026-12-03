@@ -27,7 +27,7 @@
   const selected = new Map();
   let managing = false;
   let archived = false;
-  const managementList = () => recordTypes.includes(section) && (!actor.fullAccess || archived);
+  const managementList = () => recordTypes.includes(section) && archived;
   const recordId = item => item.id ?? item.inquiry_id ?? item.initiative_id ?? item.entry_id;
   const recordLabel = item => {
     if (item.label) return [item.label, item.detail].filter(Boolean).join(' · ');
@@ -80,15 +80,13 @@
   async function start() {
     try {
       actor = await request('/me');
-      node('role').textContent = actor.fullAccess ? 'Admin' : 'Editor';
+      node('role').textContent = ({ admin: 'Admin', editor: 'Editor', viewer: 'Viewer' })[actor.role];
       node('email').textContent = actor.email;
-      if (actor.fullAccess) {
-        const current = await request('/options');
-        staffOptions = current.staff;
-        choices.giving = Object.fromEntries(current.ranges.map(range => [range.code, range.label]));
-      }
+      const current = await request('/options');
+      staffOptions = current.staff;
+      choices.giving = Object.fromEntries(current.ranges.map(range => [range.code, range.label]));
       node('workspace').hidden = false;
-      node('tabs').innerHTML = Object.entries(sections).filter(([name]) => actor.fullAccess || name === 'documents' || recordTypes.includes(name)).map(([name, section]) =>
+      node('tabs').innerHTML = Object.entries(sections).map(([name, section]) =>
         `<a class="crm-tab" href="#${name}" data-tab="${name}">${section.title}</a>`
       ).join('');
       window.addEventListener('hashchange', showTab);
@@ -100,11 +98,11 @@
 
   function showTab() {
     const requested = location.hash.slice(1);
-    const allowed = Object.hasOwn(sections, requested) && (actor.fullAccess || recordTypes.includes(requested) || requested === 'documents');
+    const allowed = Object.hasOwn(sections, requested);
     const next = allowed ? requested : 'inquiries';
     if (next === section) return;
     const initialQuery = !section ? new URLSearchParams(location.search) : new URLSearchParams();
-    managing = recordTypes.includes(next) && (!actor.fullAccess || initialQuery.get('manage') === '1');
+    managing = recordTypes.includes(next) && initialQuery.get('manage') === '1';
     archived = managing && initialQuery.get('archived') === '1';
     selected.clear();
     const initialType = initialQuery.get('type');
@@ -129,16 +127,17 @@
   }
 
   function renderActions() {
-    node('actions').innerHTML = !actor.fullAccess || section === 'documents' ? ''
+    node('actions').innerHTML = !actor.canEdit || section === 'documents' ? ''
       : section === 'inquiries'
-      ? action('Add inquiry', 'new-inquiry', '') + `<a class="crm-secondary" id="crm-export" href="${apiPath}/inquiries/export">Export CSV</a>`
+      ? action('Add inquiry', 'new-inquiry', '') + (actor.canExport ? `<a class="crm-secondary" id="crm-export" href="${apiPath}/inquiries/export">Export CSV</a>` : '')
       : Object.hasOwn(profiles, section) ? action('Add ' + profiles[section].toLowerCase(), 'new-profile', '')
-      : section === 'visits' ? '<a class="button" href="/admin/visits/new">Add visit</a>'
+      : section === 'visits' ? (actor.canCreateVisits ? '<a class="button" href="/admin/visits/new">Add visit</a>' : '')
       : section === 'university-projects' ? `<a class="crm-secondary" href="/admin/university-projects">Open university project review</a>
-        <a class="crm-secondary" href="/admin/university-projects/opportunities">Manage posted problems</a>`
+        ${actor.role === 'admin' ? '<a class="crm-secondary" href="/admin/university-projects/opportunities">Manage posted problems</a>' : ''}`
       : '<a class="crm-secondary" href="/admin/visits">Open visit review</a>';
-    if (recordTypes.includes(section) && actor.fullAccess) {
-      node('actions').insertAdjacentHTML('beforeend', action(managing ? 'Done managing' : 'Manage records', 'manage-records', ''));
+    if (recordTypes.includes(section)) {
+      const label = actor.canEdit ? (managing ? 'Done managing' : 'Manage records') : (managing ? 'Done viewing history' : 'View archived records');
+      node('actions').insertAdjacentHTML('beforeend', action(label, 'manage-records', ''));
     }
     renderManagement();
   }
@@ -147,12 +146,13 @@
     const bar = node('management');
     bar.hidden = !managing;
     if (!managing) return;
+    bar.querySelector('[data-selected]').hidden = !actor.canEdit;
     bar.querySelector('[data-selected]').textContent = selected.size + ' selected';
-    bar.querySelector('[data-command="merge-records"]').hidden = archived;
+    bar.querySelector('[data-command="merge-records"]').hidden = archived || !actor.canEdit;
     bar.querySelector('[data-command="merge-records"]').disabled = selected.size !== 2;
-    bar.querySelector('[data-command="archive-records"]').hidden = archived;
+    bar.querySelector('[data-command="archive-records"]').hidden = archived || !actor.canDelete;
     bar.querySelector('[data-command="archive-records"]').disabled = !selected.size;
-    bar.querySelector('[data-command="restore-records"]').hidden = !archived;
+    bar.querySelector('[data-command="restore-records"]').hidden = !archived || !actor.canEdit;
     bar.querySelector('[data-command="restore-records"]').disabled = !selected.size;
     bar.querySelector('[data-record-scope]').value = archived ? 'archived' : 'active';
   }
@@ -178,8 +178,8 @@
       selectField('status', 'Status', inquiry ? { ...choices.status, overdue: 'Response overdue' } : choices.review,
         query.get('status'), 'All statuses'),
       selectField('pillar', 'Pillar', choices.pillars, '', 'All pillars'),
-      selectField(inquiry ? 'owner' : 'rep', inquiry ? 'Owner' : 'Field rep',
-        inquiry ? { ...staffNames(true), unassigned: 'Unassigned' } : staffNames(), '', 'All staff'),
+      ...(actor.canEdit ? [selectField(inquiry ? 'owner' : 'rep', inquiry ? 'Owner' : 'Field rep',
+        inquiry ? { ...staffNames(true), unassigned: 'Unassigned' } : staffNames(), '', 'All staff')] : []),
       textField('location', 'Location', '', 'maxlength="80"'),
       textField('from', 'From', '', 'type="date"'),
       textField('to', 'To', '', 'type="date"'),
@@ -244,7 +244,7 @@
   }
 
   function rowStart(item) {
-    if (!managing) return '<tr>';
+    if (!managing || !actor.canEdit) return '<tr>';
     const id = recordId(item);
     const control = item.merged_into ? 'Merged' : `<input type="checkbox" data-select-record value="${esc(id)}"
       aria-label="Select ${esc(recordLabel(item))}"${selected.has(id) ? ' checked' : ''}>`;
@@ -256,11 +256,11 @@
       <td data-label="Record"><div><strong>${esc(recordLabel(item))}</strong>
         <p class="crm-meta crm-business-description">${esc(item.summary)}</p></div></td>
       <td data-label="Status">${item.merged_into ? 'Merged' : item.archived_at ? 'Archived' : 'Active'}</td>
-      <td data-label="Actions"><a class="crm-secondary" href="/admin/records/${section}/${esc(item.id)}">View history</a></td></tr>`), true);
+      <td data-label="Actions">${section !== 'inquiries' || actor.canEdit ? `<a class="crm-secondary" href="/admin/records/${section}/${esc(item.id)}">View history</a>` : ''}</td></tr>`), true);
   }
 
   function table(headings, items, selectable = false) {
-    if (selectable && managing) headings = ['Select', ...headings];
+    if (selectable && managing && actor.canEdit) headings = ['Select', ...headings];
     return `<div class="crm-table-wrap"><table class="crm-table"><thead><tr>${headings.map(heading =>
       `<th scope="col"${['Actions', 'Select'].includes(heading) ? ' data-no-sort' : ''}>${heading}</th>`).join('')}</tr></thead><tbody>${items.join('')}</tbody></table></div>`;
   }
@@ -284,8 +284,8 @@
       <td data-label="Visits logged" data-sort-value="${esc(item.visit_count)}">${count(item.visit_count)}</td>
       <td data-label="Last visit">${tableDate(item.last_visit_on) || '—'}</td>
       <td data-label="Website">${item.is_public ? 'Published' : 'Unpublished'}</td>
-      <td data-label="Actions">${action('Edit', 'edit-profile', item.initiative_id)}
-        ${managing ? '' : action('Manage', 'manage-records', item.initiative_id)}</td></tr>`), true);
+      <td data-label="Actions">${action(actor.canEdit ? 'Edit' : 'View', 'edit-profile', item.initiative_id)}
+        ${managing || !actor.canEdit ? '' : action('Manage', 'manage-records', item.initiative_id)}</td></tr>`), true);
     }
     if (current === 'university-projects') {
       return table(['Project', 'University', 'Status', 'Milestones', 'Funding', 'Submitted', 'Actions'], entries.map(item => `
@@ -323,7 +323,7 @@
         <div class="crm-card-body"><h3>${esc(photo.alt_text)}</h3>
           <p class="crm-meta">${esc(photo.project)} · ${dateLabel(photo.observed_on)}</p>
           <p class="crm-meta">${esc(photo.recorder)}</p>
-          <p>${photo.consent_count ? String(photo.consent_count) + (photo.consent_count === 1 ? " consent record" : " consent records") : (photo.consent_review_complete ? 'Consent reviewed' : 'Private photo')}</p>
+          ${actor.canEdit ? `<p>${photo.consent_count ? String(photo.consent_count) + (photo.consent_count === 1 ? ' consent record' : ' consent records') : (photo.consent_review_complete ? 'Consent reviewed' : 'Private photo')}</p>` : ''}
           <div class="crm-row-actions">
             ${photo.has_file ? action('View', 'view-photo', photo.item_id) : ''}
             <a class="crm-secondary" href="/admin/visits/${esc(photo.entry_id)}">Open visit</a>
@@ -360,6 +360,15 @@
 
   async function editInquiry(inquiryId) {
     const item = inquiryId ? await request('/inquiries/' + inquiryId) : {};
+    if (!actor.canEdit) {
+      showDialog(item.name, `<dl class="staff-facts">
+        <div><dt>Type</dt><dd>${esc(choices.types[item.inquiry_type])}</dd></div>
+        <div><dt>Status</dt><dd>${esc(choices.status[item.status])}</dd></div>
+        <div><dt>Received</dt><dd>${tableDate(item.submitted_at)}</dd></div>
+        <div><dt>Pillars</dt><dd>${esc(pillarNames(item.pillars))}</dd></div>
+      </dl>`);
+      return;
+    }
     const path = '/inquiries' + (inquiryId ? '/' + inquiryId : '');
     const contact = item.contacts?.find(person => person.contact_id === item.contact_id);
     const owner = selectField('ownerId', 'Owner', staffNames(true, item.owner_id), item.owner_id, 'Unassigned');
@@ -371,7 +380,7 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
         <p class="crm-meta">${item.receipt.sent_at ? "Email copy sent" : item.receipt.attempt_count >= 8 ? "Email copy failed" : "Email copy queued"}</p>
         <p class="crm-message">${esc(item.receipt.receipt_text)}</p></details>` : ''}
       ${inquiryId ? `<p><a href="/admin/records/inquiries/${esc(inquiryId)}">View merge history</a></p>` : ''}
-      ${inquiryId ? `<p><a href="/admin/inquiries/${esc(inquiryId)}/triage">AI classification and staff review</a> · <a href="/admin/inquiries/${esc(inquiryId)}/replies">AI draft replies for staff review</a></p>` : ''}<form id="crm-edit-inquiry"><div class="fields-grid">
+      ${inquiryId && actor.role === 'admin' ? `<p><a href="/admin/inquiries/${esc(inquiryId)}/triage">AI classification and staff review</a> · <a href="/admin/inquiries/${esc(inquiryId)}/replies">AI draft replies for staff review</a></p>` : ''}<form id="crm-edit-inquiry"><div class="fields-grid">
         ${owner}${inquiryId ? selectField('status', 'Status', choices.status, item.status) : ''}</div>
         <div data-inquiry-fields class="field-stack"></div>
         ${inquiryId ? item.replied ? '<p class="crm-meta">Staff reply recorded.</p>' : '<label class="field-check"><input type="checkbox" name="responded">Record that staff replied</label>' : ''}
@@ -392,7 +401,7 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
     const notes = item.notes.map(note => `<div class="crm-subrecord"><form data-note="${esc(note.note_id)}">
       <label class="crm-meta">${esc(note.author)} · ${dateLabel(note.created_at)}
         <textarea name="body" rows="2" required maxlength="3000">${esc(note.body)}</textarea></label>
-      ${formFooter('Save note')}</form>${action('Delete note', 'delete-note', note.note_id, 'crm-danger')}</div>`).join('');
+      ${formFooter('Save note')}</form>${actor.canDelete ? action('Delete note', 'delete-note', note.note_id, 'crm-danger') : ''}</div>`).join('');
     const secondary = item.contacts.filter(contact => !contact.primary_contact).map(contact => `
       <div class="crm-subrecord"><form data-contact="${esc(contact.contact_id)}">
       <p class="crm-meta">${esc(contact.email)}</p><div class="fields-grid">
@@ -400,7 +409,7 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
         ${textField('phone', 'Phone', contact.phone, 'maxlength="40"')}
         ${textField('organizationRole', 'Organization role', contact.organization_role, 'maxlength="100"')}
       </div>${formFooter('Save contact')}</form>
-      ${action('Remove contact', 'delete-contact', contact.contact_id, 'crm-danger')}</div>`).join('');
+      ${actor.canDelete ? action('Remove contact', 'delete-contact', contact.contact_id, 'crm-danger') : ''}</div>`).join('');
     return `<section><h3>Staff notes</h3>${notes}<form data-note="">
       <label>New note<textarea name="body" rows="2" required maxlength="3000"></textarea></label>${formFooter('Add note')}</form></section>
       <section><h3>Additional contacts</h3>${secondary}<form data-contact=""><div class="fields-grid">
@@ -410,7 +419,7 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
         ${textField('organizationRole', 'Organization role', '', 'maxlength="100"')}
       </div>${formFooter('Add contact')}</form></section>
       <section data-active-inquiry="${esc(item.inquiry_id)}">
-        ${action('Delete inquiry', 'delete-inquiry', item.inquiry_id, 'crm-danger')}
+        ${actor.canDelete ? action('Delete inquiry', 'delete-inquiry', item.inquiry_id, 'crm-danger') : ''}
       </section>`;
   }
 
@@ -429,11 +438,17 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
   function toggleManagement(id) {
     managing = !managing;
     selected.clear();
+    if (managing && !actor.canEdit) {
+      archived = true;
+      page = 1;
+      query = new URLSearchParams();
+      buildFilters();
+    }
     if (id) {
       const row = rows.find(item => recordId(item) === id);
       if (row) selected.set(id, recordLabel(row));
     }
-    if (archived) {
+    if (archived && !managing) {
       archived = false;
       page = 1;
       query = new URLSearchParams();
@@ -488,7 +503,7 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
     } else if (command === 'edit-inquiry' || command === 'new-inquiry') {
       await editInquiry(ref);
     } else if (command === 'edit-profile' || command === 'new-profile') {
-      await window.srcaCrmProfiles.edit(section, ref, { request, showDialog, textField, formFooter, bind, saved, table, tableDate, choices });
+      await window.srcaCrmProfiles.edit(section, ref, { request, showDialog, textField, formFooter, bind, saved, table, tableDate, choices, readOnly: !actor.canEdit });
     } else if (command === 'view-photo') {
       showDialog('Visit photo', `<img class="crm-full-image" src="/admin/photos/${esc(ref)}" alt="${esc(row.alt_text)}">`);
     } else if (command === 'delete-note' || command === 'delete-contact') {
@@ -529,7 +544,7 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
 
   resultPanel.addEventListener('change', event => {
     const input = event.target.closest('[data-select-record]');
-    if (!input) return;
+    if (!input || !actor.canEdit) return;
     if (input.checked && selected.size >= 50) {
       input.checked = false;
       setNotice('Select up to 50 records at a time.');

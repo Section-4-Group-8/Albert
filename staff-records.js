@@ -1,7 +1,7 @@
 const { getPool } = require('./db');
 const { recordAudit } = require('./audit-log');
 const { staffAccess, checkCsrf } = require('./project-auth');
-const { requirePermission } = require('./staff-permissions');
+const { can, requirePermission } = require('./staff-permissions');
 const { currentVisitRevision, isVisitId } = require('./admin-visit-data');
 const { escapeHtml: h, httpError, input, recordId, transaction } = require('./site-data');
 
@@ -114,17 +114,25 @@ async function change(client, type, id, action, target, actorId) {
     type.table, id, target ? { kept_record_id: target } : null);
 }
 
-async function listManagedRecords(key, query, limit, offset) {
+async function listManagedRecords(key, query, limit, offset, privateDetails = true) {
   const type = typeFor(key);
   const archived = query.archived === '1';
   const search = input(query.q, 'search', 160, false) || '';
-  const { rows } = await getPool().query(`SELECT * FROM (${records(type)} WHERE ${scope(type)}) records
-    WHERE (archived_at IS NOT NULL)=$1 AND strpos(lower(concat_ws(' ', label, id::text, detail)), lower($2))>0
+  const select = key === 'inquiries' && !privateDetails
+    ? "SELECT t.inquiry_id AS id, 'Inquiry #' || t.inquiry_id AS label, t.crm_archived_at AS archived_at, t.merged_into, NULL AS summary, t.submitted_at::date::text AS detail FROM inquiry t"
+    : records(type);
+  const fields = key === 'visits' && !privateDetails ? 'id, label, archived_at, merged_into, summary' : '*';
+  const { rows } = await getPool().query(`SELECT ${fields} FROM (${select} WHERE ${scope(type)}) records
+    WHERE (archived_at IS NOT NULL)=$1 AND strpos(lower(concat_ws(' ', label, id::text${key === 'visits' && !privateDetails ? '' : ', detail'})), lower($2))>0
     ORDER BY label, id LIMIT $3 OFFSET $4`, [archived, search, limit, offset]);
   return rows;
 }
 
-async function manageRecords(key, body, actorId) {
+async function manageRecords(key, body, actor) {
+  if (!can(actor, 'records.manage') || (body.action === 'archive' && !can(actor, 'crm.delete'))) {
+    throw httpError(403, 'Your staff role does not allow this action.');
+  }
+  const actorId = actor.staff_id;
   const type = typeFor(key);
   const { action, ids } = body;
   if (!['archive', 'restore', 'merge'].includes(action) || !Array.isArray(ids) || !ids.length || ids.length > 50) {
@@ -145,7 +153,7 @@ async function manageRecords(key, body, actorId) {
 }
 
 function registerStaffRecords(app, send) {
-  const access = [staffAccess, requirePermission('records.manage')];
+  const access = [staffAccess, requirePermission('records.read')];
   const link = (key, id) => `${root}/${key}${id ? '/' + encodeURIComponent(id) : ''}`;
   const workspace = (key, archived = false) => '/admin/crm?' + new URLSearchParams({
     manage: '1', ...(archived ? { archived: '1' } : {}),
@@ -160,6 +168,8 @@ function registerStaffRecords(app, send) {
     const key = req.params.type;
     const type = typeFor(key);
     const id = idFor(type, req.params.id);
+    const privateDetails = can(req.staff, 'inquiries.read');
+    if (key === 'inquiries' && !privateDetails) throw httpError(403, 'Inquiry contact history is restricted.');
     const query = `${records(type)} WHERE ${scope(type)}`;
     const { rows: [item] } = await getPool().query(query + ` AND t.${type.key}=$1`, [id]);
     if (!item) throw httpError(404, 'Record not found.');
@@ -167,14 +177,14 @@ function registerStaffRecords(app, send) {
     const details = key === 'visits' ? `<p><a href="/admin/visits/${id}">Open visit details and photos</a></p>`
       : key === 'inquiries' ? `<p><a href="/admin/records/inquiries/${id}/history">Open inquiry contacts, notes and replies</a></p>` : '';
     send(req, res, item.label, `<p><a href="${h(workspace(key, Boolean(item.archived_at)))}">Back to ${labels[key].toLowerCase()}</a></p>
-      <p>${item.merged_into ? 'Merged' : item.archived_at ? 'Archived' : 'Active'}${item.detail ? ' · ' + h(item.detail) : ''}</p>
+      <p>${item.merged_into ? 'Merged' : item.archived_at ? 'Archived' : 'Active'}${item.detail && privateDetails ? ' · ' + h(item.detail) : ''}</p>
       <p>${h(item.summary)}</p>${details}
       ${item.merged_into ? `<p><a href="${link(key, item.merged_into)}">View the record kept in the merge</a></p>` : ''}
       ${history.length ? `<section class="staff-panel"><h2>Merged records</h2><ul>
         ${history.map(row => `<li><a href="${link(key, row.id)}">${h(row.label)}</a> · ${h(row.id)}</li>`).join('')}</ul></section>` : ''}`);
   });
 
-  app.get(root + '/inquiries/:id/history', ...access, async (req, res) => {
+  app.get(root + '/inquiries/:id/history', ...access, requirePermission('inquiries.read'), async (req, res) => {
     const id = recordId(req.params.id);
     const { rows: [item] } = await getPool().query(`SELECT i.crm_record_id, c.name, c.email_display, c.phone
       FROM inquiry i JOIN contact c USING (contact_id) WHERE i.inquiry_id=$1`, [id]);
@@ -196,7 +206,7 @@ function registerStaffRecords(app, send) {
         `<a href="/admin/university-projects/${h(row.application_id)}">Application ${h(row.application_id)}</a>`)}`);
   });
 
-  app.post(root + '/:type/:id', ...access, checkCsrf, async (req, res) => {
+  app.post(root + '/:type/:id', ...access, requirePermission('records.manage'), checkCsrf, async (req, res) => {
     const key = req.params.type;
     const type = typeFor(key);
     const id = idFor(type, req.params.id);
@@ -206,7 +216,7 @@ function registerStaffRecords(app, send) {
     }
     if (action === 'merge' && req.body.confirm !== '1') throw httpError(400, 'Confirm the merge before continuing.');
     const target = action === 'merge' ? idFor(type, req.body.target) : null;
-    await manageRecords(key, { action, ids: target ? [id, target] : [id], target }, req.staffId);
+    await manageRecords(key, { action, ids: target ? [id, target] : [id], target }, req.staff);
     res.redirect(303, workspace(key));
   });
 }

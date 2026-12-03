@@ -35,7 +35,7 @@ function startMail(getPool, env) {
       const subject = item.application_id ? 'Your SRCA university project application'
         : item.receipt_text ? 'Your SRCA university project inquiry'
         : acknowledgement ? 'SRCA received your inquiry' : 'An SRCA inquiry was assigned to you';
-      const canOpenCrm = !acknowledgement && item.owner_role === 'admin';
+      const canOpenCrm = !acknowledgement && ['admin', 'editor'].includes(item.owner_role);
       const body = acknowledgement
         ? item.receipt_text || 'Thank you for contacting Solomon Rise & Care Association. Our team received your inquiry and will follow up.'
         : 'An SRCA inquiry has been assigned to you. ' + (canOpenCrm

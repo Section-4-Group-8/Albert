@@ -52,7 +52,7 @@ function renderEmail(draft) {
     '<p>Opening the email draft does not confirm delivery or mark the inquiry answered in CRM. Update CRM after you actually send your reply.</p>';
 }
 function registerAiReplyRoutes(app,layout) {
-  const guards=[staffAccess,requirePermission('crm.manage')];
+  const guards=[staffAccess,requirePermission('crm.ai')];
   const route=root+'/:id/replies';
   const page=(req,res,model,error)=>res.send(staffPage(layout,req,'AI reply drafts',render(req,model,error),'/admin/crm'));
   app.get(route,...guards,async(req,res)=>page(req,res,await data.read(id(req.params.id))));

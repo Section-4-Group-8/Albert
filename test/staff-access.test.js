@@ -35,10 +35,16 @@ const pool = {
       sessions.delete(values[0]);
       return { rows: [] };
     }
+    if (sql.includes('SELECT s.staff_id, s.email_display, s.role, s.active, s.created_at')) {
+      return { rows: [{ staff_id: '1', email_display: 'admin@example.test', role: 'admin', active: true,
+        created_at: new Date('2026-01-10T00:00:00Z') }, { staff_id: '2', email_display: 'editor@example.test',
+        role: 'editor', active: true, created_at: new Date('2026-02-10T00:00:00Z') }] };
+    }
     if (sql.includes('SELECT staff_id, role FROM staff_user')) {
       assert.match(sql, /identity_provider_subject = \$1 AND email_normalized = \$2 AND active/);
       const staff = accounts.get(values[0]);
-      return { rows: staff?.active && staff.email === values[1] ? [{ staff_id: staff.staff_id, role: staff.role }] : [] };
+      const accepted = !staff?.resetAt || (values[2] && values[2] >= staff.resetAt);
+      return { rows: accepted && staff?.active && staff.email === values[1] ? [{ staff_id: staff.staff_id, role: staff.role }] : [] };
     }
     throw new Error('Unexpected query in isolated test: ' + sql);
   },
@@ -125,6 +131,16 @@ require.cache[require.resolve('../cms-data')] = { exports: {
   async publish() { calls.push(['cms-publish']); },
   async unpublish() { calls.push(['cms-unpublish']); },
 } };
+const privateCrmFixture = {
+  inquiry_id: '1', name: 'Private contact', email: 'private@example.test', phone: '1234567',
+  message: 'Private message', owner_email: 'owner@example.test', status: 'new', inquiry_type: 'donor',
+  notes: [{ body: 'Private note' }], contacts: [{ email: 'private@example.test' }],
+};
+const crmInquiries = require('../crm/inquiries');
+crmInquiries.list = async () => [privateCrmFixture];
+crmInquiries.detail = async () => privateCrmFixture;
+const fieldData = require('../field-offline-data');
+fieldData.bootstrap = async (id, role) => ({ options: {}, records: [{ recorder_id: id }], role });
 const inquiryData = require('../admin-inquiries');
 inquiryData.listOverdue = async owner => {
   calls.push(['overdue', owner]);
@@ -253,7 +269,7 @@ test('policy denies unknown roles/permissions and missing field-staff identity',
   assert.throws(() => requirePermission('invented.permission'));
   assert.throws(() => visitRecorder({ role: 'field_staff' }), { status: 403 });
   for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
-    assert.equal(can({ role }, 'crm.manage'), role === 'admin');
+    assert.equal(can({ role }, 'crm.manage'), ['admin', 'editor'].includes(role));
     assert.equal(can({ role }, 'crm.export'), role === 'admin');
     assert.equal(can({ role }, 'content.publish'), ['admin', 'editor'].includes(role));
   }
@@ -274,12 +290,13 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
     const who = actor(role);
     calls.length = 0;
     const response = await request('/admin', who);
-    assert.equal(response.status, 200);
+    assert.equal(response.status, role === 'field_staff' ? 403 : 200);
+    if (role === 'field_staff') return;
     const html = await response.text();
     assert.match(response.headers.get('cache-control'), /no-store/);
-    assert.equal(html.includes('Log a visit'), role !== 'viewer');
+    assert.equal(html.includes('Log a visit'), role === 'admin');
     assert.equal(html.includes('href="/admin/kpis"'), role !== 'field_staff');
-    assert.equal(html.includes('href="/admin/staff/invite"'), role === 'admin');
+    assert.equal(html.includes('href="/admin/users"'), role === 'admin');
     assert.equal(html.includes('href="/admin/university-projects"'), role !== 'field_staff');
     assert.deepEqual(calls[0], ['list', role === 'field_staff' ? '1' : null]);
     const overdue = role === 'admin' ? [['overdue', null]] : role === 'editor' ? [['overdue', '1']] : [];
@@ -304,29 +321,29 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
       assert.match(charts, /Donor — 7 of 7 \(100%\)/);
     }
     const manageRecords = ['admin', 'editor'].includes(role);
-    assert.equal(html.includes('href="/admin/crm"'), manageRecords);
+    assert.equal(html.includes('href="/admin/crm"'), true);
     assert.doesNotMatch(html, /href="\/admin\/records"/);
     const crm = await request('/admin/crm', who);
-    assert.equal(crm.status, manageRecords ? 200 : 403);
+    assert.equal(crm.status, 200);
     const session = await request('/admin/crm/api/me', who);
-    assert.equal(session.status, manageRecords ? 200 : 403);
-    if (manageRecords) {
+    assert.equal(session.status, 200);
+    {
       assert.match(await crm.text(), /id="crm-workspace"/);
       assert.match((await request('/admin/records/businesses', who)).headers.get('location'), /\/admin\/crm\?manage=1#businesses/);
       const profile = await session.json();
       assert.equal(profile.csrf, 'test-csrf');
-      assert.equal(profile.fullAccess, role === 'admin');
+      assert.equal(profile.canEdit, manageRecords);
     }
     if (role !== 'admin') {
       assert.equal((await request('/admin/crm/api/inquiries/export', who)).status, 403);
     }
     const rejected = await request('/admin/crm/api/inquiries', who, 'POST');
     assert.equal(rejected.status, 403);
-    assert.match((await rejected.json()).error, role === 'admin' ? /Reload the form/ : /staff role/);
-    const invite = await request('/admin/staff/invite', who);
+    assert.match((await rejected.json()).error, manageRecords ? /Reload the form/ : /staff role/);
+    const invite = await request('/admin/users/invite', who);
     assert.equal(invite.status, role === 'admin' ? 200 : 403);
     if (role === 'admin') assert.match(await invite.text(), /Send invitation/);
-    assert.equal((await request('/admin/visits/new', who)).status, role === 'viewer' ? 403 : 200);
+    assert.equal((await request('/admin/visits/new', who)).status, role === 'admin' ? 200 : 403);
     const detail = await request('/admin/visits/' + visitId, who);
     assert.equal(detail.status, 200);
     assert.equal((await detail.text()).includes('Save status'), ['admin', 'editor'].includes(role));
@@ -335,9 +352,9 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
   test(`${role}: direct write requests enforce permission before handlers`, async () => {
     const who = actor(role);
     for (const [url, allowed, action] of [
-      ['/admin/visits', role !== 'viewer', 'create'],
+      ['/admin/visits', role === 'admin', 'create'],
       [`/admin/visits/${visitId}/review`, ['admin', 'editor'].includes(role), 'review'],
-      [`/admin/visits/${visitId}/photos/${photoId}/withdraw`, ['admin', 'editor'].includes(role), 'withdraw'],
+      [`/admin/visits/${visitId}/photos/${photoId}/withdraw`, ['admin'].includes(role), 'withdraw'],
       ['/admin/university-projects/opportunities', role === 'admin', 'university-publish'],
       ['/admin/university-projects/inquiries/1/import', role === 'admin', 'university-import'],
       ['/admin/university-projects/1/score', ['admin', 'editor'].includes(role), 'university-score'],
@@ -386,14 +403,14 @@ test('record merges, problem edits, and upload changes enforce staff roles and C
     ['/admin/records/inquiries/1', ['admin', 'editor']],
     ['/admin/university-projects/opportunities/1', ['admin']],
     ['/admin/crm/documents/annual-reports', ['admin', 'editor']],
-    [`/admin/content/uploads/photos/${photoId}/withdraw`, ['admin', 'editor']],
+    [`/admin/content/uploads/photos/${photoId}/withdraw`, ['admin']],
   ];
   for (const [route, permitted] of routes) {
     assert.equal((await request(route, null, 'POST')).status, 401);
     for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
       const rejected = await request(route, actor(role), 'POST');
       assert.equal(rejected.status, 403);
-      assert.match(await rejected.text(), permitted.includes(role) ? /Reload the form/ : /staff role/);
+      assert.match(await rejected.text(), permitted.includes(role) ? /Reload the form/ : /staff (role|account)/);
     }
   }
 });
@@ -406,7 +423,9 @@ test('Documents owns the Accountability PDF forms and supports editor uploads', 
   assert.match(html, /Annual reports/);
   assert.match(html, /Governance documents/);
   assert.match(html, /action="\/admin\/crm\/documents\/annual-reports"/);
-  assert.equal((await request('/admin/crm/api/documents', actor('viewer'))).status, 403);
+  const viewerDocuments = await request('/admin/crm/api/documents', actor('viewer'));
+  assert.equal(viewerDocuments.status, 200);
+  assert.doesNotMatch((await viewerDocuments.json()).html, /data-upload/);
   const photoPage = await request('/admin/content/uploads', editor);
   assert.equal(photoPage.status, 200);
   assert.doesNotMatch(await photoPage.text(), /data-upload="pdf"/);
@@ -418,6 +437,55 @@ test('Documents owns the Accountability PDF forms and supports editor uploads', 
   assert.equal(upload.status, 200);
   assert.match((await upload.json()).location, /\/admin\/content\/accountability\/governance\?/);
   assert.deepEqual(calls.at(-1), ['pdf-save', 'governance']);
+});
+
+test('Users lists roles and dates, and recovery cutoffs invalidate old staff sessions', async () => {
+  const admin = actor('admin');
+  const markup = await (await request('/admin/users', admin)).text();
+  assert.match(markup, /editor@example\.test/);
+  assert.match(markup, /datetime="2026-02-10T00:00:00.000Z"/);
+  assert.match(markup, /href="\/admin\/users\/invite"/);
+  assert.match(markup, /Send recovery email/);
+  assert.match(markup, /Delete user/);
+  assert.equal((await request('/admin/users', actor('editor'))).status, 403);
+  assert.equal((await request('/admin/users/2', actor('editor'), 'POST', { csrf: 'test-csrf', action: 'recover', confirm: '1' })).status, 403);
+  assert.equal((await request('/admin/users/2', admin, 'POST', { csrf: 'invalid', action: 'delete', confirm: '1' })).status, 403);
+  const account = actor('editor');
+  accounts.get(account.sub).resetAt = 1000;
+  assert.equal((await request('/admin', account)).status, 403);
+  sessions.get(account.sid).identity.authenticatedAt = 1001;
+  assert.equal((await request('/admin', account)).status, 200);
+});
+
+test('Viewer inquiry responses omit private contact and note data and Editors cannot archive', async () => {
+  const viewer = actor('viewer');
+  for (const url of ['/admin/crm/api/inquiries', '/admin/crm/api/inquiries/1']) {
+    const response = await request(url, viewer);
+    assert.equal(response.status, 200);
+    const data = await response.text();
+    assert.match(data, /Inquiry #1/);
+    assert.doesNotMatch(data, /private@example|1234567|Private message|Private note|owner@example/);
+  }
+  const editor = actor('editor');
+  const result = await request('/admin/crm/api/inquiries/1', editor);
+  assert.match(await result.text(), /private@example\.test/);
+  const archive = await fetch(origin + '/admin/crm/api/records/inquiries', {
+    method: 'POST', headers: { Cookie: editor.cookie, 'Content-Type': 'application/json', 'X-CSRF-Token': 'test-csrf' },
+    body: JSON.stringify({ action: 'archive', ids: ['1'] }),
+  });
+  assert.equal(archive.status, 403);
+  assert.equal((await request('/admin/records/inquiries/1/history', viewer)).status, 403);
+});
+
+test('field history is scoped to the authenticated Field Staff account', async () => {
+  for (const role of ['admin', 'field_staff', 'editor', 'viewer']) {
+    const account = actor(role, { staff_id: '15' });
+    const field = { cookie: account.cookie.replace('srca.staff.sid=', 'srca.field.sid=') };
+    const response = await request('/field/api/bootstrap?staff_id=99', field);
+    const allowed = ['admin', 'field_staff'].includes(role);
+    assert.equal(response.status, allowed ? 200 : 403);
+    if (allowed) assert.deepEqual(await response.json(), { options: {}, records: [{ recorder_id: '15' }], role });
+  }
 });
 
 test('CRM management writes require the API CSRF header and limit merge selections', async () => {
@@ -435,9 +503,9 @@ test('CRM management writes require the API CSRF header and limit merge selectio
   }
 });
 
-test('CRM university projects table is admin-only and paginates status-filtered applications', async () => {
+test('CRM university projects table is available to portal roles and paginates status-filtered applications', async () => {
   for (const role of ['editor','viewer','field_staff']) {
-    assert.equal((await request('/admin/crm/api/university-projects', actor(role))).status, 403);
+    assert.equal((await request('/admin/crm/api/university-projects', actor(role))).status, role === 'field_staff' ? 403 : 200);
   }
   const admin = actor('admin');
   const result = await request('/admin/crm/api/university-projects?status=approved&page=2', admin);
@@ -458,11 +526,11 @@ test('staff home stays available if the inquiry query fails', async t => {
   assert.match(html, /The overdue inquiry summary is temporarily unavailable/);
 });
 
-test('field staff cannot read another recorder’s visits or photos by changing the URL', async () => {
-  const who = actor('field_staff', { staff_id: '2' });
-  assert.equal((await request('/admin/visits/' + visitId, who)).status, 404);
-  assert.equal((await request('/admin/photos/' + photoId, who)).status, 404);
-  assert.equal((await request('/admin/photos/' + photoId, actor('field_staff'))).status, 200);
+test('field staff cannot open the admin portal and viewers can open visit photos', async () => {
+  const who = actor('field_staff');
+  assert.equal((await request('/admin/visits/' + visitId, who)).status, 403);
+  assert.equal((await request('/admin/photos/' + photoId, who)).status, 403);
+  assert.equal((await request('/admin/photos/' + photoId, actor('viewer'))).status, 200);
 });
 
 test('valid roles still require CSRF for every protected write route', async () => {
@@ -523,8 +591,9 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff', 'unknown']) {
       ['/admin/content/home/mission/unpublish', 'cms-unpublish'],
     ]) {
       calls.length = 0;
-      assert.equal((await request(url, who, 'POST', { csrf: 'test-csrf', role: 'admin', latest: '9', published: '8' })).status, write ? 303 : 403);
-      assert.equal(calls.some(c => c[0] === action), write);
+      const allowed = action === 'cms-unpublish' ? role === 'admin' : write;
+      assert.equal((await request(url, who, 'POST', { csrf: 'test-csrf', role: 'admin', latest: '9', published: '8' })).status, allowed ? 303 : 403);
+      assert.equal(calls.some(c => c[0] === action), allowed);
       calls.length = 0;
       assert.equal((await request(url, who, 'POST', { csrf: 'forged' })).status, 403);
       assert.equal(calls.length, 0);
@@ -571,8 +640,9 @@ test('Field starts Cognito managed login and uses a separate session from the st
     const account = actor(role);
     const field = { cookie: account.cookie.replace('srca.staff.sid=', 'srca.field.sid=') };
     const response = await request('/field/', field);
-    assert.equal(response.status, role === 'viewer' ? 403 : 200);
-    if (role !== 'viewer') {
+    const fieldAllowed = ['admin', 'field_staff'].includes(role);
+    assert.equal(response.status, fieldAllowed ? 200 : 403);
+    if (fieldAllowed) {
       const signedIn = await response.text();
       assert.match(signedIn, /Field dashboard/);
       assert.doesNotMatch(signedIn, /href="\/admin/);
