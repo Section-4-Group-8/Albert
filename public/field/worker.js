@@ -1,5 +1,5 @@
-importScripts('/field/storage.js');
-const version = 'srca-field-shell-v12';
+const version = 'srca-field-shell-v13';
+importScripts('/field/storage.js?v=' + version);
 const assets = ['/field/shell.html','/field/workspace.css','/field/workspace.js','/field/storage.js',
   '/field/consent.js','/assets/icon-32.png','/assets/icon-192.png',
   // Public policy and its local assets only; staff APIs and records are never precached.
@@ -7,7 +7,8 @@ const assets = ['/field/shell.html','/field/workspace.css','/field/workspace.js'
   '/assets/srca-full-color.svg','/assets/srca-full-white.svg',
   '/assets/lato-regular.woff2','/assets/lato-bold.woff2','/assets/merriweather-bold.woff2'];
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(version).then(cache => cache.addAll(assets)).then(() => self.skipWaiting()));
+  const requests = assets.map(url => new Request(url,{cache:'reload'}));
+  event.waitUntil(caches.open(version).then(cache => cache.addAll(requests)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys
@@ -25,7 +26,8 @@ self.addEventListener('fetch', event => {
 });
 self.addEventListener('sync', event => {
   if (event.tag !== 'srca-field-entries') return;
-  event.waitUntil(fieldStore.sync().finally(async () => {
+  event.waitUntil(fieldStore.sync().then(async changed => {
+    if (!changed) return;
     for (const client of await self.clients.matchAll({ type:'window' })) client.postMessage({ type:'field-sync-complete' });
   }));
 });

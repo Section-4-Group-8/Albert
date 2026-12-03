@@ -1,5 +1,6 @@
 ((root) => {
   const databaseName = 'srca-field';
+  const maxPhotoBytes = 250000;
   let database;
 
   function open() {
@@ -35,7 +36,9 @@
 
   async function requestSync(owner) {
     const waiting = (await entries(owner)).filter(entry => entry.status === 'queued');
-    for (const entry of waiting) await save({ ...entry, syncRequested:true });
+    for (const entry of waiting) {
+      if (!entry.syncRequested) await save({ ...entry, syncRequested:true });
+    }
     return waiting.length;
   }
 
@@ -57,7 +60,10 @@
         const detail = photoPart === undefined
           ? message
           : `Photo upload part ${Number(photoPart) + 1} failed: ${message}`;
-        throw Object.assign(new Error(`${detail} The entry is still saved on this phone. Tap Sync now to retry; if it happens again, share this message with your administrator.`),{ status:response.status });
+        const nextStep = [400,404,413].includes(response.status)
+          ? 'Open the visit to review it, or share this message with your administrator.'
+          : 'Tap Sync now to retry. If it happens again, share this message with your administrator.';
+        throw Object.assign(new Error(`${detail} The entry is still saved on this phone. ${nextStep}`),{ status:response.status });
       }
       return response.status === 204 ? null : await response.json();
     } catch (error) {
@@ -74,24 +80,59 @@
     }
   }
 
+  async function photoBytes(photo) {
+    const size = photo.bytes?.byteLength ?? photo.blob?.size;
+    const invalid = message => Object.assign(new Error(message),{status:400});
+    if (!size) throw invalid('A saved photo is missing from this device. Edit the visit and add the photo again.');
+    if (size > maxPhotoBytes) {
+      throw invalid('A saved photo exceeds 250 KB. Open the visit and save it again to compress the photo.');
+    }
+    let bytes;
+    try {
+      bytes = photo.bytes ?? await photo.blob.arrayBuffer();
+    } catch {
+      throw invalid('This phone could not read a saved photo. Edit the visit and add the photo again.');
+    }
+    const jpeg = new Uint8Array(bytes);
+    if (jpeg.length !== size || jpeg.length < 4 || jpeg[0] !== 255 || jpeg[1] !== 216 ||
+        jpeg[jpeg.length - 2] !== 255 || jpeg[jpeg.length - 1] !== 217) {
+      throw invalid('A saved photo could not be read as a JPEG. Edit the visit to prepare it again.');
+    }
+    return bytes;
+  }
+
   async function transfer(owner, csrf, entry) {
     const chunkSize = 65536;
+    const files = new Map();
     for (const photo of entry.photos) {
-      if (photo.reuse) continue;
-      const parts = Math.ceil(photo.blob.size / chunkSize);
-      for (let part = photo.next || 0; part < parts; part++) {
+      if (!photo.reuse) files.set(photo, await photoBytes(photo));
+    }
+    const photos = [];
+    for (const photo of entry.photos) {
+      if (photo.reuse) {
+        photos.push({reuse:photo.reuse});
+        continue;
+      }
+      // Upload bytes rather than a Blob whose backing file belongs to IndexedDB.
+      // The checkpoint write below replaces the saved photo record in the browser.
+      const bytes = files.get(photo);
+      photo.bytes = bytes;
+      delete photo.blob;
+      const parts = Math.ceil(bytes.byteLength / chunkSize);
+      const next = Number.isInteger(photo.next) && photo.next >= 0 && photo.next <= parts ? photo.next : 0;
+      for (let part = next; part < parts; part++) {
         await api(`photos/${photo.id}/${part}`, {
           method:'PUT', headers:{'Content-Type':'application/octet-stream','X-SRCA-CSRF':csrf},
-          body:photo.blob.slice(part*chunkSize,(part+1)*chunkSize),
+          body:bytes.slice(part*chunkSize,(part+1)*chunkSize),
         });
         photo.next = part + 1;
         await save(entry);
       }
+      photos.push({
+        id:photo.id, parts, identifiable:photo.identifiable,
+        confirmed:photo.confirmed, alt:photo.alt, people:photo.people, name:photo.name,
+      });
     }
-    const photos = entry.photos.map(photo => photo.reuse ? { reuse:photo.reuse } : ({
-      id:photo.id, parts:Math.ceil(photo.blob.size/chunkSize), identifiable:photo.identifiable,
-      confirmed:photo.confirmed, alt:photo.alt, people:photo.people, name:photo.name,
-    }));
     const result = await api('entries', {
       method:'POST', headers:{'Content-Type':'application/json','X-SRCA-CSRF':csrf},
       body:JSON.stringify({ ...entry.fields, entry:entry.entry, revision:entry.revision, base:entry.base, photos }),
@@ -104,24 +145,9 @@
   async function runSync() {
     const owner = await getDevice('owner');
     if (!owner) return;
-    const queued = (await entries(owner)).filter(item => item.status === 'queued' && item.syncRequested === true);
-    if (!queued.length) return;
-    // Validate saved photos before making any network request for an entry.
-    // This catches oversized photos retained by older app versions while offline.
-    const waiting = [];
+    const waiting = (await entries(owner)).filter(item => item.status === 'queued' && item.syncRequested === true);
+    if (!waiting.length) return;
     let changed = false;
-    for (const entry of queued) {
-      const invalidPhoto = entry.photos?.find(photo => !photo.reuse &&
-        (!photo.blob || photo.blob.type !== 'image/jpeg' || photo.blob.size > 250000));
-      if (invalidPhoto) {
-        const missing = !invalidPhoto.blob;
-        await save({ ...entry, status:'blocked', error:missing
-          ? 'A saved photo is missing from this device. Edit the visit, remove that photo, and add it again.'
-          : 'A saved photo is not a compressed JPEG under 250 KB. Edit this visit to compress it before syncing.' });
-        changed = true;
-      } else waiting.push(entry);
-    }
-    if (!waiting.length) return changed;
     const current = await api('session');
     if (current.owner !== owner || (await getDevice('owner')) !== owner) {
       throw Object.assign(new Error('Sign in as the staff member who recorded these entries.'), {status:401});
@@ -130,7 +156,7 @@
       if (entry.requiresAdmin && !current.canDelete) continue;
       try { await transfer(owner,current.csrf,entry); changed = true; }
       catch (error) {
-        if ([400,404].includes(error.status)) {
+        if ([400,404,413].includes(error.status)) {
           await save({ ...entry, status:'blocked', error:error.message });
           changed = true;
           continue;
@@ -148,6 +174,6 @@
   function sync() {
     return root.navigator?.locks ? root.navigator.locks.request('srca-field-sync', runSync) : runSync();
   }
-  root.fieldStore = { getDevice, setDevice, entries, save, read, remove, api, sync, requestSync };
+  root.fieldStore = { getDevice, setDevice, entries, save, read, remove, api, sync, requestSync, photoBytes, maxPhotoBytes };
 })(globalThis);
 
