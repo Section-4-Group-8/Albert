@@ -133,13 +133,14 @@
       cards.get(groupFor(status)).push({
         id:item.entry, title:item.title || labels[item.type || item.fields?.type],
         date:item.date || item.fields?.date, status,
-        editable:['draft','blocked'].includes(item.status), error:item.error,
+        editable:['draft','blocked'].includes(item.status), deletable:item.status === 'draft', error:item.error,
       });
     }
     for (const record of context.records) {
       if (!known.has(record.entry_id)) cards.get(groupFor(record.status)).push({
         id:record.entry_id, title:record.initiative, date:record.observed_on,
-        status:record.status, editable:true,
+        status:record.status, editable:true, deletable:record.status === 'pending',
+        has_business_metrics:record.has_business_metrics, has_service_metrics:record.has_service_metrics,
       });
     }
     let hasEntries = false;
@@ -153,14 +154,14 @@
       heading.id = 'entries-group-' + group.key;
       section.append(heading);
       for (const item of items) {
-        addCard(section,item.id,item.title,item.date,item.status,item.editable,item.error);
+        addCard(section,item.id,item.title,item.date,item.status,item.editable,item.error,item.deletable);
       }
       entries.append(section);
     }
     if (!hasEntries) entries.append(html('p','Your saved entries will appear here.','empty'));
   }
 
-  function addCard(container, id, title, date, status, editable, error) {
+  function addCard(container, id, title, date, status, editable, error, deletable) {
     const card = html('article',null,'entry');
     const row = html('div',null,'entry-card');
     const info = html('div');
@@ -172,17 +173,47 @@
       edit.href = '/field/edit?id=' + encodeURIComponent(id);
       actions.append(edit);
     }
+    if (deletable) actions.append(button('Delete',() => deleteEntry(id,status)));
     row.append(info,actions);
     card.append(row);
     if (error) card.append(html('p','Why it needs attention: ' + error,'entry-error'));
     container.append(card);
   }
 
+  async function deleteEntry(id,status) {
+    const prompt = status === 'draft'
+      ? 'Delete this draft from this phone? This cannot be undone.'
+      : 'Delete this pending visit from SRCA review? This will archive it and cannot be undone.';
+    if (!window.confirm(prompt)) return;
+    try {
+      if (status === 'draft') await store.remove(owner,id);
+      else {
+        const session = await store.api('session');
+        await store.api('entries/' + encodeURIComponent(id),{
+          method:'DELETE',headers:{'X-SRCA-CSRF':session.csrf},
+        });
+        await store.remove(owner,id);
+      }
+      context = await getContext();
+      await dashboard();
+      message(status === 'draft' ? 'Draft deleted from this phone.' : 'Pending visit deleted.');
+    } catch (error) {
+      message(error.message || 'Could not delete this entry. Please try again.');
+    }
+  }
+
   function updateInputs(preferred = val('initiative')?.value) {
     const isBusiness = val('type').value === 'business_metrics';
-    const options = context.options.initiatives.filter(item => !isBusiness || item.initiative_kind === 'business');
+    const allowedTypes = current.has_business_metrics ? ['business_metrics']
+      : current.has_service_metrics ? ['visit','people_served'] : ['visit','people_served','business_metrics'];
+    setOptions(val('type'),allowedTypes.map(type => [type,{
+      visit:'Project visit',people_served:'People served',business_metrics:'Business metrics',
+    }[type]]),val('type').value,'Choose entry type');
+    const options = context.options.initiatives.filter(item =>
+      (isBusiness || current.has_business_metrics) ? item.initiative_kind === 'business' : true);
     setOptions(val('initiative'), options.map(item => [item.initiative_id,item.name]),preferred,'Choose a project or business');
-    val('initiative').disabled = Boolean(current.base);
+    val('initiative').disabled = Boolean(current.base && !current.allowClassificationChange);
+    val('type').disabled = Boolean(current.has_business_metrics || (current.base && !current.allowClassificationChange));
     byId('business-fields').hidden = !isBusiness;
     byId('people-fields').hidden = isBusiness;
     val('people').required = val('type').value === 'people_served';
@@ -193,10 +224,12 @@
 
   async function openEditor() {
     const id = new URLSearchParams(location.search).get('id');
+    let repairSavedPhotos = false;
     if (id) {
       const saved = await store.read(owner,id);
       if (saved && ['draft','blocked'].includes(saved.status)) {
         current = { ...saved, status:'draft' };
+        repairSavedPhotos = saved.status === 'blocked';
       } else {
         const record = context.records.find(item => item.entry_id === id);
         if (!record || (saved && ['queued','conflict'].includes(saved.status))) {
@@ -204,6 +237,8 @@
         }
         current = {
           owner, entry:id, revision:uniqueId(), base:record.revision_id, status:'draft',
+          allowClassificationChange:record.status === 'pending' && !record.public_revision_id,
+          has_business_metrics:record.has_business_metrics, has_service_metrics:record.has_service_metrics,
           fields:{ type:record.entry_type, initiative:record.initiative_id, site:record.site_id, date:record.observed_on,
             latitude:record.latitude, longitude:record.longitude, note:record.note, people:record.people_served,
             reportingMonth:record.reporting_month, employees:record.employees, hours:record.hours, revenue:record.monthly_revenue,
@@ -219,6 +254,14 @@
     for (const key of ['type','date','latitude','longitude','note','people','reportingMonth','employees','hours','revenue']) {
       if (current.fields[key] != null) val(key).value = current.fields[key];
     }
+    if (repairSavedPhotos) {
+      for (const photo of current.photos) {
+        if (photo.reuse || !photo.blob) continue;
+        photo.blob = await compressedPhoto(photo.blob);
+        photo.id = uniqueId();
+        photo.next = 0;
+      }
+    }
     setOptions(val('site'), context.options.sites.map(item => [item.site_id,item.name]),current.fields.site,'Choose a site');
     const pillars = byId('pillar-options');
     for (const pillar of context.options.pillars) {
@@ -231,12 +274,11 @@
       label.append(checkbox,document.createTextNode(pillar.label));
       pillars.append(label);
     }
-    if (current.base) val('type').disabled = true;
     updateInputs(current.fields.initiative);
     byId('entry-title').textContent = id ? 'Edit field entry' : 'New field entry';
     renderPhotos();
     byId('editor').hidden = false;
-    if (!id) await persist();
+    if (!id || repairSavedPhotos) await persist();
     if (!current.base && !val('latitude').value && navigator.permissions) {
       navigator.permissions.query({ name:'geolocation' }).then(permission => {
         if (permission.state === 'granted' && !val('latitude').value) byId('gps').click();
@@ -256,7 +298,22 @@
   }
   function persist() {
     snapshot();
-    const data = structuredClone(current);
+    // IndexedDB performs its own structured clone. Copy the mutable form objects here,
+    // while retaining Blob references, instead of asking Safari to clone the photo twice.
+    const data = {
+      ...current,
+      fields:{ ...current.fields, pillars:[...(current.fields.pillars || [])] },
+      photos:current.photos.map(photo => ({
+        ...photo,
+        people:(photo.people || []).map(person => ({
+          ...person,
+          signature:person.signature ? {
+            ...person.signature,
+            strokes:person.signature.strokes?.map(stroke => stroke.map(point => [...point])),
+          } : person.signature,
+        })),
+      })),
+    };
     const save = writes.catch(() => {}).then(() => store.save(data));
     writes = save;
     save.then(() => {
@@ -266,6 +323,19 @@
       }
     }, () => saveStatus('The phone could not save this draft. Check available storage.'));
     return save;
+  }
+
+  function localSaveMessage(error) {
+    if (error?.name === 'QuotaExceededError') {
+      return 'Safari could not store this entry for SRCA Field. Keep this page open and remove an old unsent draft before retrying.';
+    }
+    if (error?.name === 'AbortError') {
+      return 'Safari interrupted the local save. Keep this page open and press Save entry again.';
+    }
+    if (error?.name === 'DataCloneError') {
+      return 'Safari could not store one of this entry’s attachments. Remove and add the photo again, then retry.';
+    }
+    return `Safari could not save this entry locally (${error?.name || 'browser storage error'}). Keep this page open and retry.`;
   }
 
   function renderPhotos() {
@@ -383,18 +453,22 @@
     try {
       const canvas = document.createElement('canvas');
       let scale = Math.min(1,1200 / Math.max(image.width,image.height));
-      for (const quality of [.74,.59,.46,.36]) {
-        canvas.width = Math.max(1,Math.round(image.width*scale));
-        canvas.height = Math.max(1,Math.round(image.height*scale));
-        const painter = canvas.getContext('2d',{alpha:false});
-        painter.fillStyle = '#fff';
-        painter.fillRect(0,0,canvas.width,canvas.height);
-        painter.drawImage(image,0,0,canvas.width,canvas.height);
-        const blob = await new Promise(resolve => canvas.toBlob(resolve,'image/jpeg',quality));
-        if (blob?.size <= 250000) return jpegWithoutMetadata(blob);
-        scale *= .8;
+      for (let pass=0; pass<8; pass++,scale*=.8) {
+        for (const quality of [.74,.56,.38,.24]) {
+          canvas.width = Math.max(1,Math.round(image.width*scale));
+          canvas.height = Math.max(1,Math.round(image.height*scale));
+          const painter = canvas.getContext('2d',{alpha:false});
+          if (!painter) throw new Error('This browser could not prepare the photo. Try reopening SRCA Field.');
+          painter.fillStyle = '#fff';
+          painter.fillRect(0,0,canvas.width,canvas.height);
+          painter.drawImage(image,0,0,canvas.width,canvas.height);
+          const blob = await new Promise(resolve => canvas.toBlob(resolve,'image/jpeg',quality));
+          if (!blob) throw new Error('This browser could not convert the photo to JPEG. Try another photo.');
+          const cleaned = await jpegWithoutMetadata(blob);
+          if (cleaned.size <= 250000) return cleaned;
+        }
       }
-      throw new Error('Choose a smaller photo.');
+      throw new Error('This photo could not be reduced below 250 KB. Try cropping it or choosing a smaller image.');
     } finally { image.close?.(); }
   }
 
@@ -548,9 +622,9 @@
       await persist();
       await registerSync();
       location.assign('/field/');
-    } catch {
+    } catch (error) {
       current.status = 'draft';
-      saveStatus('Could not save the entry. Free up phone storage and try again.');
+      saveStatus(localSaveMessage(error));
       submit.disabled = false;
     }
   });
@@ -610,6 +684,7 @@
 
   async function start() {
     network();
+    if (navigator.storage?.persist) void navigator.storage.persist().catch(()=>{});
     try {
       context = await getContext();
       if (!owner || !context) throw new Error('Sign in online once and open the dashboard before going into the field.');

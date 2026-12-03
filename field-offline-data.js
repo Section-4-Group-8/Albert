@@ -13,11 +13,13 @@ const latest = `SELECT revision_id, observed_on, site_id, latitude, longitude, n
 
 async function bootstrap(staffId) {
   const [options, records] = await Promise.all([visitOptions(), getPool().query(
-    `SELECT f.entry_id, f.entry_type, f.initiative_id, i.name AS initiative, r.revision_id,
+    `SELECT f.entry_id, f.entry_type, f.initiative_id, f.public_revision_id, i.name AS initiative, r.revision_id,
       r.observed_on::text, r.site_id, r.latitude::text, r.longitude::text, r.note,
       sm.people_served, bm.employees, bm.hours::text, bm.monthly_revenue::text,
       left(bm.reporting_month::text,7) AS reporting_month, bm.currency_code,
       coalesce(v.decision,'pending') AS status,
+      EXISTS (SELECT 1 FROM entry_revision hx JOIN business_metrics hbm USING(revision_id) WHERE hx.entry_id=f.entry_id) AS has_business_metrics,
+      EXISTS (SELECT 1 FROM entry_revision hx JOIN service_metrics hsm USING(revision_id) WHERE hx.entry_id=f.entry_id) AS has_service_metrics,
       ARRAY(SELECT x.revision_id FROM entry_revision x WHERE x.entry_id=f.entry_id AND x.field_sync_state='conflict') AS conflicts,
       ARRAY(SELECT rp.pillar_code FROM entry_revision_pillar rp WHERE rp.revision_id=r.revision_id ORDER BY rp.pillar_code) AS pillars,
       ARRAY(SELECT p.item_id FROM publication_item p JOIN visit_photo USING(item_id)
@@ -26,7 +28,8 @@ async function bootstrap(staffId) {
     LEFT JOIN service_metrics sm USING(revision_id) LEFT JOIN business_metrics bm USING(revision_id)
     LEFT JOIN LATERAL (SELECT decision FROM entry_review er WHERE er.revision_id=r.revision_id
       ORDER BY er.reviewed_at DESC, er.review_id DESC LIMIT 1) v ON true
-    WHERE f.recorder_id=$1 AND f.entry_type=ANY($2::text[]) ORDER BY r.observed_on DESC, f.entry_id LIMIT 35`,
+    WHERE f.recorder_id=$1 AND f.entry_type=ANY($2::text[]) AND f.field_archived_at IS NULL
+    ORDER BY r.observed_on DESC, f.entry_id LIMIT 35`,
     [staffId, types]
   )]);
   return { options, records: records.rows };
@@ -188,7 +191,8 @@ async function addPhoto(db, actor, entry, photo) {
     throw httpError(409, 'Some photo parts are missing. Retry sync to upload them again.');
   }
   const jpeg = Buffer.concat(rows.map(row => row.bytes));
-  if (!validVisitJpeg(jpeg)) throw httpError(400, 'This photo must be a compressed JPEG of up to 250 KB.');
+  if (jpeg.length > 250000) throw httpError(400, 'This photo is still over 250 KB. Remove it and add it again to compress it.');
+  if (!validVisitJpeg(jpeg)) throw httpError(400, 'The phone created a JPEG SRCA could not verify. Edit this entry and add the photo again.');
   await db.query(
     `INSERT INTO publication_item (item_id,revision_id,item_type,storage_key,alt_text,
       identifiable_people_present,consent_review_complete,original_photo_id) VALUES ($1,$2,'photo',$3,$4,$5,true,$1)`,
@@ -225,21 +229,50 @@ async function syncEntry(actor, raw) {
       return { state: old.field_sync_state, entry: entry.entry, revision: entry.revision };
     }
     const { rows: [existing] } = await db.query(
-      'SELECT initiative_id,recorder_id,entry_type FROM field_entry WHERE entry_id=$1 FOR UPDATE',[entry.entry]
+      'SELECT initiative_id,recorder_id,entry_type,public_revision_id,field_archived_at FROM field_entry WHERE entry_id=$1 FOR UPDATE',[entry.entry]
     );
     let state = 'accepted';
     if (existing) {
       if (existing.recorder_id !== actor.staff_id) throw httpError(404, 'Field entry not found.');
-      if (!entry.base || existing.entry_type !== entry.type || existing.initiative_id !== entry.initiative) {
-        throw httpError(400, 'An existing entry must keep its project and entry type.');
-      }
+      if (existing.field_archived_at) throw httpError(404, 'Field entry not found.');
+      if (!entry.base) throw httpError(400, 'This entry needs its previous revision before it can be edited.');
       if (!(await db.query('SELECT 1 FROM entry_revision WHERE entry_id=$1 AND revision_id=$2',[entry.entry,entry.base])).rowCount) {
         throw httpError(400, 'The previous revision is unavailable. Keep this entry and ask a reviewer for help.');
       }
       const { rows: [current] } = await db.query(
         `SELECT r.revision_id FROM field_entry f JOIN LATERAL (${latest}) r ON true WHERE f.entry_id=$1`, [entry.entry]
       );
-      if (current?.revision_id !== entry.base) state = 'conflict';
+      if (current?.revision_id !== entry.base) {
+        if (existing.entry_type !== entry.type || String(existing.initiative_id) !== String(entry.initiative)) {
+          throw httpError(409, 'This entry changed after you opened it. Reload it before changing its project or type.');
+        }
+        state = 'conflict';
+      }
+      if (state !== 'conflict' && (existing.entry_type !== entry.type || String(existing.initiative_id) !== String(entry.initiative))) {
+        if (existing.public_revision_id || (await db.query(
+          "SELECT 1 FROM entry_review er JOIN entry_revision r USING(revision_id) WHERE r.entry_id=$1 AND er.decision='approved' LIMIT 1",
+          [entry.entry]
+        )).rowCount) {
+          throw httpError(400, 'The project and entry type cannot be changed after a visit has been approved.');
+        }
+        const { rows: [initiative] } = await db.query('SELECT initiative_kind FROM initiative WHERE initiative_id=$1',[entry.initiative]);
+        if (!initiative || (entry.type === 'business_metrics' && initiative.initiative_kind !== 'business')) {
+          throw httpError(400, 'Choose a project or business that matches this entry type.');
+        }
+        const { rows: [metricHistory] } = await db.query(
+          `SELECT EXISTS (SELECT 1 FROM entry_revision r JOIN business_metrics bm USING(revision_id) WHERE r.entry_id=$1) AS business,
+                  EXISTS (SELECT 1 FROM entry_revision r JOIN service_metrics sm USING(revision_id) WHERE r.entry_id=$1) AS service`,
+          [entry.entry]
+        );
+        if (metricHistory.business && (entry.type !== 'business_metrics' || initiative.initiative_kind !== 'business')) {
+          throw httpError(400, 'This visit has saved business metrics. Keep its type as Business metrics and choose a business.');
+        }
+        if (metricHistory.service && !['visit','people_served','story'].includes(entry.type)) {
+          throw httpError(400, 'This visit has saved people-served data. Choose Project visit or People served.');
+        }
+        await db.query('UPDATE field_entry SET initiative_id=$2,entry_type=$3 WHERE entry_id=$1',
+          [entry.entry,entry.initiative,entry.type]);
+      }
     } else {
       if (entry.base) throw httpError(404, 'The original entry is unavailable.');
       const created = await db.query(
@@ -283,5 +316,35 @@ async function syncEntry(actor, raw) {
   });
 }
 
-module.exports = { bootstrap, uploadPart, syncEntry };
+async function deletePendingEntry(actor, rawId) {
+  const id = uuid(rawId, 'entry ID');
+  return transaction(async db => {
+    await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [id]);
+    const { rows: [entry] } = await db.query(
+      'SELECT entry_id,public_revision_id,field_archived_at FROM field_entry WHERE entry_id=$1 AND recorder_id=$2 AND entry_type=ANY($3::text[]) FOR UPDATE',
+      [id,actor.staff_id,types]
+    );
+    if (!entry || entry.field_archived_at) throw httpError(404, 'Pending visit not found.');
+    const { rows: [latestEntry] } = await db.query(
+      `SELECT r.revision_id,coalesce(v.decision,'pending') AS decision
+       FROM field_entry f JOIN LATERAL (${latest}) r ON true
+       LEFT JOIN LATERAL (SELECT decision FROM entry_review er WHERE er.revision_id=r.revision_id
+         ORDER BY er.reviewed_at DESC,er.review_id DESC LIMIT 1) v ON true
+       WHERE f.entry_id=$1 AND f.field_archived_at IS NULL`,[id]
+    );
+    if (!latestEntry || latestEntry.decision !== 'pending') throw httpError(409, 'Only a visit awaiting review can be deleted here.');
+    if (entry.public_revision_id) {
+      // Discard only the unapproved revision so the previously approved version remains active.
+      await db.query("UPDATE entry_revision SET field_sync_state='discarded' WHERE revision_id=$1 AND field_sync_state='accepted'",
+        [latestEntry.revision_id]);
+    } else {
+      await db.query('UPDATE field_entry SET field_archived_at=now() WHERE entry_id=$1',[id]);
+    }
+    await db.query("INSERT INTO audit_event (actor_id,action,resource_type,resource_key) VALUES ($1,'field_pending_visit_archived','field_entry',$2)",
+      [actor.staff_id,id]);
+    return { entry:id };
+  });
+}
+
+module.exports = { bootstrap, uploadPart, syncEntry, deletePendingEntry };
 

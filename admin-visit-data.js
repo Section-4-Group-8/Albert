@@ -28,7 +28,7 @@ async function listVisits(recorderId, status, before) {
     SELECT f.entry_id, i.name AS initiative, s.name AS site, recorder.email_display AS recorder,
            r.observed_on::text AS observed_on, COALESCE(review.decision, 'pending') AS status
     ${visitRevision}
-    WHERE f.entry_type IN ${recordedTypes}
+    WHERE f.entry_type IN ${recordedTypes} AND f.field_archived_at IS NULL
       AND ($1::bigint IS NULL OR f.recorder_id = $1)
       AND ($2::text IS NULL OR COALESCE(review.decision, 'pending') = $2)
       AND ($3::uuid IS NULL OR (r.observed_on, f.entry_id) < (
@@ -54,7 +54,7 @@ async function browseVisits(filters, photos, limit, offset) {
            coalesce(review.decision,'pending') AS status${photoFields}
     ${visitRevision}
     ${photoJoin}
-    WHERE f.entry_type IN ${recordedTypes}
+    WHERE f.entry_type IN ${recordedTypes} AND f.field_archived_at IS NULL
       AND ($1::bigint IS NULL OR f.recorder_id=$1)
       AND ($2::text IS NULL OR coalesce(review.decision,'pending')=$2)
       AND ($3::text IS NULL OR EXISTS (
@@ -86,7 +86,7 @@ async function visitTotals() {
       ('month', to_char(r.observed_on, 'YYYY-MM')),
       ('status', coalesce(review.decision, 'pending'))
     ) breakdown(dimension, bucket)
-    WHERE f.entry_type IN ${recordedTypes}
+    WHERE f.entry_type IN ${recordedTypes} AND f.field_archived_at IS NULL
     GROUP BY dimension, bucket
   `);
 
@@ -123,7 +123,7 @@ async function getVisit(id, recorderId, includeConsent = false) {
     ${visitRevision}
     LEFT JOIN service_metrics sm ON sm.revision_id=r.revision_id
     LEFT JOIN business_metrics bm ON bm.revision_id=r.revision_id
-    WHERE f.entry_type IN ${recordedTypes} AND f.entry_id=$1
+    WHERE f.entry_type IN ${recordedTypes} AND f.field_archived_at IS NULL AND f.entry_id=$1
       AND ($2::bigint IS NULL OR f.recorder_id = $2)
   `, [id, recorderId]);
   if (!visit) throw httpError(404, 'Visit not found.');
@@ -157,32 +157,47 @@ function validVisitJpeg(jpeg) {
   if (jpeg.length < 4 || jpeg.length > 250000 || jpeg.readUInt16BE(0) !== 0xffd8
       || jpeg.readUInt16BE(jpeg.length - 2) !== 0xffd9) return false;
   let boundedImage = false;
-  for (let offset = 2; offset + 3 < jpeg.length;) {
+  let offset = 2;
+  const frameMarkers = new Set([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf]);
+  while (offset < jpeg.length) {
+    const markerStart = offset;
     if (jpeg[offset] !== 0xff) return false;
-    const marker = jpeg[offset + 1];
-    const length = jpeg.readUInt16BE(offset + 2);
-    if (length < 2 || offset + 2 + length > jpeg.length) return false;
-    if (marker === 0xda) {
-      if (!boundedImage) return false;
-      for (let scan = offset + 2 + length; scan < jpeg.length - 2; scan++) {
-        if (jpeg[scan] !== 0xff) continue;
-        const escaped = jpeg[++scan];
-        if (escaped !== 0 && (escaped < 0xd0 || escaped > 0xd7)) return false;
-      }
-      return true;
-    }
-    if (marker === 0xc0) {
-      if (length < 8 || boundedImage) return false;
-      const height = jpeg.readUInt16BE(offset + 5);
-      const width = jpeg.readUInt16BE(offset + 7);
+    while (offset < jpeg.length && jpeg[offset] === 0xff) offset++;
+    if (offset >= jpeg.length) return false;
+    const marker = jpeg[offset++];
+    if (marker === 0xd9) return boundedImage && offset === jpeg.length;
+    if (marker === 0x00 || marker === 0xd8) return false;
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (offset + 2 > jpeg.length) return false;
+    const length = jpeg.readUInt16BE(offset);
+    if (length < 2 || offset + length > jpeg.length) return false;
+    if (frameMarkers.has(marker)) {
+      if (boundedImage || length < 8) return false;
+      const height = jpeg.readUInt16BE(offset + 3);
+      const width = jpeg.readUInt16BE(offset + 5);
       if (width < 1 || width > 1200 || height < 1 || height > 1200) return false;
       boundedImage = true;
     }
     if ((marker >= 0xe0 && marker <= 0xef) || marker === 0xfe) {
-      // Canvas JPEGs may carry a JFIF header. Disallow other metadata, including EXIF GPS.
-      if (marker !== 0xe0 || length !== 16 || jpeg.toString('ascii', offset + 4, offset + 9) !== 'JFIF\0') return false;
+      // Permit only the non-sensitive JFIF header; reject EXIF/GPS and other metadata.
+      if (marker !== 0xe0 || length !== 16 || jpeg.toString('ascii', offset + 2, offset + 7) !== 'JFIF\0') return false;
     }
-    offset += 2 + length;
+    offset += length;
+    if (marker !== 0xda) continue;
+    if (!boundedImage) return false;
+    let foundNextMarker = false;
+    while (offset < jpeg.length) {
+      if (jpeg[offset] !== 0xff) { offset++; continue; }
+      const scanMarkerStart = offset;
+      while (offset < jpeg.length && jpeg[offset] === 0xff) offset++;
+      if (offset >= jpeg.length) return false;
+      const scanMarker = jpeg[offset];
+      if (scanMarker === 0x00 || (scanMarker >= 0xd0 && scanMarker <= 0xd7)) { offset++; continue; }
+      offset = scanMarkerStart;
+      foundNextMarker = true;
+      break;
+    }
+    if (!foundNextMarker || offset <= markerStart) return false;
   }
   return false;
 }
@@ -311,7 +326,8 @@ async function reviewVisit(id, body, staffId) {
     throw httpError(400, 'Choose a valid visit status.');
   }
   return transaction(async client => {
-    const locked = await client.query(`SELECT entry_id FROM field_entry WHERE entry_id=$1 AND entry_type IN ${recordedTypes} FOR UPDATE`, [id]);
+    const locked = await client.query(`SELECT entry_id FROM field_entry WHERE entry_id=$1 AND entry_type IN ${recordedTypes}
+      AND field_archived_at IS NULL FOR UPDATE`, [id]);
     if (!locked.rowCount) throw httpError(404, 'Visit not found.');
     const { rows: [current] } = await client.query(`
       SELECT r.revision_id, f.public_revision_id, review.review_id, COALESCE(review.decision, 'pending') AS status

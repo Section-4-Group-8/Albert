@@ -71,6 +71,10 @@ function registerFieldApp(app, { readView, layout }) {
   app.post(fieldAppUrl + 'api/entries', fieldPostOrigin, fieldAccess, canRecord, csrfHeader, json, async (req, res) => {
     res.json(await offline.syncEntry(req.staff, req.body));
   });
+  app.delete(fieldAppUrl + 'api/entries/:id', fieldPostOrigin, fieldAccess, canRecord, csrfHeader, async (req, res) => {
+    await offline.deletePendingEntry(req.staff, req.params.id);
+    res.sendStatus(204);
+  });
   app.use('/field', (error, req, res, next) => {
     if (res.headersSent) return next(error);
     const { status, message } = responseError(error);

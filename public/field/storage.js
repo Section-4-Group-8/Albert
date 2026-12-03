@@ -22,7 +22,8 @@
       const tx = db.transaction(store, mode);
       const request = operation(tx.objectStore(store));
       tx.oncomplete = () => resolve(request.result);
-      tx.onerror = tx.onabort = () => reject(tx.error || request.error);
+      request.onerror = () => reject(request.error || new Error('The browser rejected the local storage request.'));
+      tx.onerror = tx.onabort = () => reject(tx.error || request.error || new DOMException('Local storage transaction was interrupted.','AbortError'));
     });
   }
   const getDevice = name => access('device','readonly', store => store.get(name));
@@ -30,6 +31,7 @@
   const entries = owner => access('entries','readonly', store => store.index('owner').getAll(owner));
   const save = entry => access('entries','readwrite', store => store.put(entry));
   const read = (owner,id) => access('entries','readonly', store => store.get([owner,id]));
+  const remove = (owner,id) => access('entries','readwrite', store => store.delete([owner,id]));
 
   async function requestSync(owner) {
     const waiting = (await entries(owner)).filter(entry => entry.status === 'queued');
@@ -121,6 +123,6 @@
   function sync() {
     return root.navigator?.locks ? root.navigator.locks.request('srca-field-sync', runSync) : runSync();
   }
-  root.fieldStore = { getDevice, setDevice, entries, save, read, api, sync, requestSync };
+  root.fieldStore = { getDevice, setDevice, entries, save, read, remove, api, sync, requestSync };
 })(globalThis);
 
