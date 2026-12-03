@@ -41,7 +41,7 @@
       <button class="secondary" type="button" id="sign-out">Sign out</button>
     </section>
     <section id="editor" hidden>
-      <a class="back" href="/field/">← Back to dashboard</a>
+      <button class="secondary" type="button" data-back-dashboard>← Back to dashboard</button>
       <h1 id="entry-title">New field entry</h1>
       <form id="entry-form">
         <section class="panel stack" aria-labelledby="details-title">
@@ -56,21 +56,21 @@
             <label>Known site <span>(optional)</span><select name="site"></select></label>
           </div>
           <fieldset id="pillar-options"><legend>Pillars</legend></fieldset>
-          <div id="people-fields"><label>People served<input name="people" type="number" inputmode="numeric" min="0" max="999999999" step="1"></label></div>
+          <div id="people-fields"><label>People served <span>(e.g., 3)</span><input name="people" type="number" inputmode="numeric" min="0" max="999999999" step="1" placeholder="3"></label></div>
           <div id="business-fields" class="fields" hidden>
-            <label>Reporting month<input type="month" name="reportingMonth"></label>
-            <label>Employees<input name="employees" type="number" inputmode="numeric" min="0" max="999999999" step="1"></label>
-            <label>Hours<input name="hours" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01"></label>
-            <label>Monthly revenue (SBD)<input name="revenue" type="number" inputmode="decimal" min="0" max="999999999999.99" step="0.01"></label>
+            <label>Reporting month <span>(e.g., Dec 2026)</span><input type="month" name="reportingMonth"></label>
+            <label>Employees <span>(e.g., 3)</span><input name="employees" type="number" inputmode="numeric" min="0" max="999999999" step="1" placeholder="3"></label>
+            <label>Hours <span>(e.g., 40)</span><input name="hours" type="number" inputmode="decimal" min="0" max="9999999999.99" step="0.01" placeholder="40"></label>
+            <label>Monthly revenue (SBD) <span>(e.g., 1,500)</span><input name="revenue" type="number" inputmode="decimal" min="0" max="999999999999.99" step="0.01" placeholder="1500"></label>
           </div>
         </section>
         <section class="panel stack" aria-labelledby="gps-title">
           <div class="row between"><h2 id="gps-title">Location</h2><button id="gps" type="button" class="secondary">Use phone GPS</button></div>
           <div class="fields">
-            <label>Latitude<input name="latitude" inputmode="decimal" pattern="-?[0-9]{1,3}([.][0-9]{1,6})?" required></label>
-            <label>Longitude<input name="longitude" inputmode="decimal" pattern="-?[0-9]{1,3}([.][0-9]{1,6})?" required></label>
+            <label>Latitude <span>(e.g., -9.43)</span><input name="latitude" inputmode="decimal" pattern="-?[0-9]{1,3}([.][0-9]{1,6})?" placeholder="-9.43" required></label>
+            <label>Longitude <span>(e.g., 159.95)</span><input name="longitude" inputmode="decimal" pattern="-?[0-9]{1,3}([.][0-9]{1,6})?" placeholder="159.95" required></label>
           </div>
-          <label>Short note <span>(optional)</span><textarea name="note" rows="3" maxlength="2000"></textarea></label>
+          <label>Short note <span>(optional; e.g., checked the water point)</span><textarea name="note" rows="3" maxlength="2000" placeholder="Checked the community water point."></textarea></label>
         </section>
         <section class="panel stack" aria-labelledby="photos-title">
           <div class="row between"><h2 id="photos-title">Photos and consent</h2></div>
@@ -85,7 +85,7 @@
           </div>
         </section>
         <p id="save-status" class="notice" role="status" aria-live="polite"></p>
-        <div class="row"><button class="primary" type="submit">Save entry</button><a class="back" href="/field/">Back to dashboard</a></div>
+        <div class="row"><button class="primary" type="submit">Save entry</button><button class="secondary" type="button" data-back-dashboard>Back to dashboard</button></div>
       </form>
     </section>
     <noscript><p>Enable JavaScript to save field entries on this phone.</p></noscript>

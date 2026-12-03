@@ -25,6 +25,18 @@
     notice.textContent = value || '';
     notice.hidden = !value;
   };
+  document.querySelectorAll('[data-back-dashboard]').forEach(control => {
+    control.addEventListener('click',async () => {
+      control.disabled = true;
+      try {
+        if (current?.status === 'draft') await persist();
+        location.assign('/field/');
+      } catch {
+        control.disabled = false;
+        saveStatus('Could not save this draft. Please try again.');
+      }
+    });
+  });
   const saveStatus = value => { byId('save-status').textContent = value || ''; };
   const html = (tag, text, className) => {
     const node = document.createElement(tag);
