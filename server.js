@@ -39,7 +39,7 @@ app.use((req, res, next) => {
 
 const canonicalPages = {
   accountability: '/accountability', businesses: '/businesses', 'get-involved': '/get-involved',
-  about: '/about', education: '/work/education', 'job-creation': '/work/job-creation',
+  privacy: '/privacy', about: '/about', education: '/work/education', 'job-creation': '/work/job-creation',
   'basic-human-needs': '/work/basic-human-needs',
 };
 for (const [name, route] of Object.entries(canonicalPages)) {
@@ -72,8 +72,8 @@ function renderPage(page, title, description, head = '', main = readView(page)) 
       .replace('{{university-projects-current}}', page === 'university-projects' ? ' aria-current="page"' : '')
       .replace('{{accountability-current}}', page === 'accountability' ? ' aria-current="page"' : ''),
     main,
-    footer: page === 'contact'
-      ? footer.replace('<a href="/contact">', '<a href="/contact" aria-current="page">')
+    footer: ['contact', 'privacy'].includes(page)
+      ? footer.replace(`<a href="/${page}">`, `<a href="/${page}" aria-current="page">`)
       : footer,
   };
   return layout.replace(/{{(\w+)}}/g, (_, key) => values[key]);
@@ -166,6 +166,12 @@ async function renderCmsPage(page, preview) {
 }
 
 app.get(['/', '/index.html'], async (_req, res) => res.send(await renderEditorial('home')));
+
+// The field alias lets its service worker keep this public policy available offline.
+app.get(['/privacy', '/field/privacy'], (_req, res) => {
+  res.send(renderPage('privacy', 'Privacy policy | Solomon Rise &amp; Care Association',
+    'How SRCA collects, uses, and protects information, including forms, photos, and AI.', styles('privacy')));
+});
 
 app.get('/impact', (_req, res) => {
   res.send(renderPage('impact', 'Impact map | Solomon Rise &amp; Care Association',
