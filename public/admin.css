@@ -39,6 +39,38 @@
 .staff-check input { width: 20px; height: 20px; }
 .staff-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 16px; }
 .staff-count { font-size: 2.5rem; font-weight: 700; color: var(--ocean); }
+.staff-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 370px), 1fr)); align-items: start; }
+.staff-kpi { min-width: 0; }
+.staff-kpi summary { cursor: pointer; color: var(--ocean); }
+.staff-kpi-title { color: var(--ink); font-size: 1.25rem; font-weight: 700; }
+.staff-kpi summary .staff-count { display: block; line-height: 1.25; margin-block: 8px; }
+.staff-kpi-cue { text-decoration: underline; text-underline-offset: .2em; }
+.staff-kpi-cue-open, .staff-kpi[open] .staff-kpi-cue:not(.staff-kpi-cue-open) { display: none; }
+.staff-kpi[open] .staff-kpi-cue-open { display: inline; }
+.staff-kpi-body { border-top: 1px solid #a9b6be; margin-top: 16px; padding-top: 16px; }
+.staff-kpi-chart { gap: 8px; }
+.staff-kpi-chart h2 { font-size: 1.25rem; }
+.staff-kpi-bars { display: grid; gap: 4px; list-style: none; margin: 0; padding: 0; }
+.staff-kpi-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 8rem) minmax(2rem, 1fr) minmax(2.5ch, auto);
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.staff-kpi-bar:hover, .staff-kpi-bar[aria-pressed="true"] { background: var(--sand); border-color: #a9b6be; }
+.staff-kpi-bar strong { text-align: right; font-variant-numeric: tabular-nums; }
+.staff-kpi-track { display: block; height: .75rem; border-radius: var(--radius); background: #e3eaf0; }
+.staff-kpi-track span { display: block; height: 100%; border-radius: inherit; background: var(--ocean); }
+.staff-kpi-detail { min-height: 1.6em; font-weight: 700; }
 .staff-table { overflow-x: auto; }
 .staff-table table { width: 100%; border-collapse: collapse; }
 .staff-table th, .staff-table td { padding: 12px; text-align: left; border-bottom: 1px solid #a9b6be; }

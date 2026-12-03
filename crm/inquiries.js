@@ -97,7 +97,8 @@ function filters(query) {
     where.push(condition.replace('?', '$' + values.length));
   }
   if (query.type) add('i.inquiry_type = ?', rules.choice(query.type, rules.types, 'inquiry type'));
-  if (query.status) add('r.status = ?', rules.choice(query.status, rules.statuses, 'status'));
+  if (query.status === 'overdue') where.push('due.needs_response');
+  else if (query.status) add('r.status = ?', rules.choice(query.status, rules.statuses, 'status'));
   if (query.owner === 'unassigned') where.push('r.owner_id IS NULL');
   else if (query.owner) add('r.owner_id = ?', rules.id(query.owner));
   if (query.pillar) add(
