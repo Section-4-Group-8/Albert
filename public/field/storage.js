@@ -41,8 +41,8 @@
 
   async function api(route, options = {}) {
     const controller = new AbortController();
-    const timeoutMs = 20000;
     const photoPart = route.match(/^photos\/[^/]+\/(\d+)$/)?.[1];
+    const timeoutMs = photoPart === undefined ? 20000 : 60000;
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await root.fetch('/field/api/' + route, {
