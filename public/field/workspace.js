@@ -617,14 +617,23 @@
     }
     const submit = event.submitter;
     submit.disabled = true;
-    current.status = 'queued';
     try {
+      for (const photo of current.photos) {
+        if (photo.reuse || !photo.blob) continue;
+        if (photo.blob.type === 'image/jpeg' && photo.blob.size <= 250000) continue;
+        saveStatus('Compressing photos before saving…');
+        photo.blob = await compressedPhoto(photo.blob);
+        photo.id = uniqueId();
+        photo.next = 0;
+      }
+      current.status = 'queued';
       await persist();
       await registerSync();
       location.assign('/field/');
     } catch (error) {
       current.status = 'draft';
-      saveStatus(localSaveMessage(error));
+      const storageFailure = ['QuotaExceededError','AbortError','DataCloneError'].includes(error?.name);
+      saveStatus(storageFailure ? localSaveMessage(error) : (error.message || localSaveMessage(error)));
       submit.disabled = false;
     }
   });
