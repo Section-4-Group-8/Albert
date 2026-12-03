@@ -37,16 +37,30 @@
     return waiting.length;
   }
 
-  async function api(route, options) {
-    const response = await root.fetch('/field/api/' + route, { cache:'no-store', redirect:'manual', ...options });
-    if (response.type === 'opaqueredirect' || [301,302,303,401].includes(response.status)) {
-      throw Object.assign(new Error('Sign in to sync the entries saved on this phone.'),{ status:401 });
+  async function api(route, options = {}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    try {
+      const response = await root.fetch('/field/api/' + route, {
+        cache:'no-store', redirect:'manual', ...options, signal:controller.signal,
+      });
+      if (response.type === 'opaqueredirect' || [301,302,303,401].includes(response.status)) {
+        throw Object.assign(new Error('Sign in to sync the entries saved on this phone.'),{ status:401 });
+      }
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw Object.assign(new Error(body.error || 'Sync interrupted. The entry is saved on this phone.'),{ status:response.status });
+      }
+      return response.status === 204 ? null : await response.json();
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        throw Object.assign(new Error('SRCA did not respond in time. The entry is still saved on this phone; try syncing again.'),{ status:503 });
+      }
+      if (error.status) throw error;
+      throw Object.assign(new Error('Could not reach SRCA. The entry is still saved on this phone; try syncing again.'),{ status:503 });
+    } finally {
+      clearTimeout(timeout);
     }
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      throw Object.assign(new Error(body.error || 'Sync interrupted. The entry is saved on this phone.'),{ status:response.status });
-    }
-    return response.status === 204 ? null : response.json();
   }
 
   async function transfer(owner, csrf, entry) {

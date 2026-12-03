@@ -44,8 +44,9 @@
     byId('sign-out').disabled = !navigator.onLine;
   }
   function onlineError(error) {
-    return error?.status === 401 ? 'Reconnect and sign in again to send the entries on this phone. Your saved entries are still here.' :
-      'Sync paused. Your unsent entries are still on this phone.';
+    if (error?.status === 401) return 'Reconnect and sign in again to send the entries on this phone. Your saved entries are still here.';
+    if (error?.status === 503) return error.message;
+    return 'Sync paused. Your unsent entries are still on this phone.';
   }
 
   async function getContext() {
