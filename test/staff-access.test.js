@@ -24,6 +24,7 @@ const photoId = '22222222-2222-4222-8222-222222222222';
 const pool = {
   async query(sql, values) {
     if (sql.includes('jsonb_agg(p ORDER BY p.label)')) return { rows: [{ pillars: [{code:'education',label:'Education'}] }] };
+    if (sql.includes('FROM business_photo_upload') && sql.includes('ORDER BY photo_name')) return { rows: [] };
     if (sql.startsWith('SELECT sess')) return { rows: sessions.has(values[0]) ? [{ sess: structuredClone(sessions.get(values[0])) }] : [] };
     if (sql.startsWith('UPDATE "public"."site_session"')) return { rows: [{ sid: values[1] }] };
     if (sql.startsWith('INSERT INTO "public"."site_session"')) {
@@ -104,13 +105,14 @@ require.cache[require.resolve('../university-data')] = { exports: {
 const { can, requirePermission, visitRecorder } = require('../staff-permissions');
 require.cache[require.resolve('../cms-data')] = { exports: {
   async listPages() { return []; },
-  async readSection() { return {
-    page: { slug: 'home', title: 'Home', url: '/' }, section: { key: 'mission', title: 'mission', type: 'text' },
+  async readSection(slug, key) { return {
+    page: { slug, title: slug, url: '/' }, section: { key, title: key, type: 'text' },
     selected: { version_id: '9', version_number: 1, content: '<script>private draft</script>', status: 'draft' },
     history: [], assets: [], latestId: '9', publishedId: '8',
   }; },
   async mediaLibrary() { return []; },
   async saveDraft() { calls.push(['cms-save']); },
+  async saveAccountabilityPdf(key) { calls.push(['pdf-save', key]); return { version: '10' }; },
   async publish() { calls.push(['cms-publish']); },
   async unpublish() { calls.push(['cms-unpublish']); },
 } };
@@ -266,15 +268,21 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
       assert.match(charts, /data-kpi-chart="visits-status"/);
       assert.match(charts, /Donor — 7 of 7 \(100%\)/);
     }
-    assert.equal(html.includes('href="/admin/crm"'), role === 'admin');
+    const manageRecords = ['admin', 'editor'].includes(role);
+    assert.equal(html.includes('href="/admin/crm"'), manageRecords);
+    assert.doesNotMatch(html, /href="\/admin\/records"/);
     const crm = await request('/admin/crm', who);
-    assert.equal(crm.status, role === 'admin' ? 200 : 403);
+    assert.equal(crm.status, manageRecords ? 200 : 403);
     const session = await request('/admin/crm/api/me', who);
-    assert.equal(session.status, role === 'admin' ? 200 : 403);
-    if (role === 'admin') {
+    assert.equal(session.status, manageRecords ? 200 : 403);
+    if (manageRecords) {
       assert.match(await crm.text(), /id="crm-workspace"/);
-      assert.equal((await session.json()).csrf, 'test-csrf');
-    } else {
+      assert.match((await request('/admin/records/businesses', who)).headers.get('location'), /\/admin\/crm\?manage=1#businesses/);
+      const profile = await session.json();
+      assert.equal(profile.csrf, 'test-csrf');
+      assert.equal(profile.fullAccess, role === 'admin');
+    }
+    if (role !== 'admin') {
       assert.equal((await request('/admin/crm/api/inquiries/export', who)).status, 403);
     }
     const rejected = await request('/admin/crm/api/inquiries', who, 'POST');
@@ -342,7 +350,7 @@ test('record merges, problem edits, and upload changes enforce staff roles and C
     [`/admin/records/visits/${visitId}`, ['admin', 'editor']],
     ['/admin/records/inquiries/1', ['admin', 'editor']],
     ['/admin/university-projects/opportunities/1', ['admin']],
-    ['/admin/content/uploads/pdf/annual-reports', ['admin', 'editor']],
+    ['/admin/crm/documents/annual-reports', ['admin', 'editor']],
     [`/admin/content/uploads/photos/${photoId}/withdraw`, ['admin', 'editor']],
   ];
   for (const [route, permitted] of routes) {
@@ -352,6 +360,43 @@ test('record merges, problem edits, and upload changes enforce staff roles and C
       assert.equal(rejected.status, 403);
       assert.match(await rejected.text(), permitted.includes(role) ? /Reload the form/ : /staff role/);
     }
+  }
+});
+
+test('Documents owns the Accountability PDF forms and supports editor uploads', async () => {
+  const editor = actor('editor');
+  const documents = await request('/admin/crm/api/documents', editor);
+  assert.equal(documents.status, 200);
+  const { html } = await documents.json();
+  assert.match(html, /Annual reports/);
+  assert.match(html, /Governance documents/);
+  assert.match(html, /action="\/admin\/crm\/documents\/annual-reports"/);
+  assert.equal((await request('/admin/crm/api/documents', actor('viewer'))).status, 403);
+  const photoPage = await request('/admin/content/uploads', editor);
+  assert.equal(photoPage.status, 200);
+  assert.doesNotMatch(await photoPage.text(), /data-upload="pdf"/);
+  const upload = await fetch(origin + '/admin/crm/documents/governance', {
+    method: 'POST', headers: { Cookie: editor.cookie, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ csrf: 'test-csrf', latest: '9', title: 'Test PDF',
+      file: Buffer.from('%PDF-1.7\n%%EOF\n').toString('base64') }),
+  });
+  assert.equal(upload.status, 200);
+  assert.match((await upload.json()).location, /\/admin\/content\/accountability\/governance\?/);
+  assert.deepEqual(calls.at(-1), ['pdf-save', 'governance']);
+});
+
+test('CRM management writes require the API CSRF header and limit merge selections', async () => {
+  const path = '/admin/crm/api/records/businesses';
+  for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
+    const who = actor(role);
+    const post = token => fetch(origin + path, {
+      method: 'POST',
+      headers: { Cookie: who.cookie, 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+      body: JSON.stringify({ action: 'merge', ids: ['1', '2', '3'], target: '2' }),
+    });
+    assert.equal((await post('invalid')).status, 403);
+    const response = await post('test-csrf');
+    assert.equal(response.status, ['admin', 'editor'].includes(role) ? 400 : 403);
   }
 });
 

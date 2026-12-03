@@ -126,4 +126,3 @@ th[aria-sort="descending"] .staff-sort-arrow::before { content: '↓'; }
   .conflict-columns { grid-template-columns: 1fr; }
 }
 
-.record-target { width: min(100%, 32rem); }

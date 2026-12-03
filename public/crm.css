@@ -101,4 +101,7 @@
 @media (max-width: 440px) { .crm-hero-content { align-items: flex-start; flex-direction: column; } }
 
 
-.crm-open-project { white-space: nowrap; }
+.crm-table td[data-label="Actions"] .crm-secondary { white-space: nowrap; overflow-wrap: normal; }
+.crm-management { margin-bottom: 1rem; }
+.crm-management [data-record-scope] { width: auto; }
+.crm-table input[data-select-record] { width: 1.15rem; height: 1.15rem; margin: .3rem 0; cursor: pointer; }

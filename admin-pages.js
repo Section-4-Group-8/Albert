@@ -65,8 +65,7 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     [portal, 'Home'], [visitList, 'Visits'],
     ...(can(staff, 'university.read') ? [[portal + '/university-projects', 'University Projects']] : []),
     ...(can(staff, 'office.read') ? [[kpis, 'KPIs']] : []),
-    ...(can(staff, 'records.manage') ? [[portal + '/records', 'Manage records']] : []),
-    ...(can(staff, 'crm.manage') ? [[crm, 'CRM']] : []),
+    ...(can(staff, 'records.manage') ? [[crm, 'CRM']] : []),
     ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
     ...(can(staff, 'staff.manage') ? [[invite, 'Invite user']] : []),
     ...(can(staff, 'audit.read') ? [[auditLog, 'Audit log']] : []),
@@ -235,7 +234,7 @@ function visitDetails(req, visit) {
   ];
   const hasConflict = canReview(req.staff) && visit.conflicts?.length;
   return `<p><a href="${visitList}">Back to visits</a>
-    ${can(req.staff, 'records.manage') ? ` · <a href="/admin/records/visits/${h(visit.entry_id)}">Manage record</a>` : ''}</p>
+    ${can(req.staff, 'records.manage') ? ` · <a href="/admin/crm?manage=1${visit.field_archived_at ? '&amp;archived=1' : ''}#visits">Manage record</a>` : ''}</p>
     ${visit.field_archived_at ? '<p class="staff-notice">This visit is archived.</p>' : ''}
     ${hasConflict ? conflictReview(req, visit) : `<section class="staff-panel staff-stack staff-narrow">
       <div class="staff-heading"><h2>Visit details</h2>${badge(visit.status)}</div>

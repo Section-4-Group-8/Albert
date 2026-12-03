@@ -28,7 +28,8 @@ properties are not trusted.
 | `POST /admin/visits/:id/photos/:photo/withdraw` | Yes | Yes | Denied | Denied |
 | `/admin/kpis` | Yes | Yes | Read only | Denied |
 | `/admin` overdue inquiries | Up to 100 overdue inquiries | Up to 100 assigned overdue inquiries | Denied | Denied |
-| `/admin/crm` and CRM CSV export (including overdue status filter) | Yes | Denied | Denied | Denied |
+| Full CRM and CSV export (including overdue status filter) | Yes | Denied | Denied | Denied |
+| CRM record selection and Documents | Yes | Yes | Denied | Denied |
 | `/admin/university-projects` and application details | Read | Read | Read | Denied |
 | University rubric scoring and progress report entry | Yes | Yes | Denied | Denied |
 | Publish open problems, import earlier inquiries, decide applications, accept reports, and record funding | Yes | Denied | Denied | Denied |
@@ -57,7 +58,8 @@ fails closed instead of becoming an unrestricted SQL filter.
   policy and enforcement. Keep it in review until merged, deployed, and tested
   with real authorized accounts.
 - The CRM uses the existing staff session and active `public` database schema.
-  `crm.manage` gates the tab and API, and `crm.export` gates CSV downloads.
+  `crm.manage` gates full CRM editing, and `crm.export` gates CSV downloads.
+  `records.manage` gates record selection and merge, and `content.edit` gates PDF uploads.
   See [CRM setup](../CRM-setup.md) for the database migration.
 - The staff home page lists open inquiries after five complete weekdays in
   Solomon Islands time without a recorded staff reply. Editors see only inquiries

@@ -9,6 +9,7 @@
     inquiries: { title: 'Inquiries', description: 'Review new requests, assign owners, and follow up.' },
     visits: { title: 'Field visits', description: 'Track visits and their review status.' },
     'university-projects': { title: 'University Projects', description: 'Review applications, milestone progress, and funding.' },
+    documents: { title: 'Documents', description: 'Upload or replace annual reports and governance PDFs.' },
     photos: { title: 'Field photos', description: 'Browse private visit photos and their consent records.' },
     businesses: { title: 'Businesses', description: 'Manage business profiles, map locations, and photos.' },
     projects: { title: 'Projects', description: 'Manage field project profiles, map locations, and photos.' },
@@ -22,6 +23,19 @@
   let page = 1;
   let generation = 0;
   let query = new URLSearchParams();
+  const recordTypes = ['inquiries', 'businesses', 'projects', 'visits'];
+  const selected = new Map();
+  let managing = false;
+  let archived = false;
+  const managementList = () => recordTypes.includes(section) && (!actor.fullAccess || archived);
+  const recordId = item => item.id ?? item.inquiry_id ?? item.initiative_id ?? item.entry_id;
+  const recordLabel = item => {
+    if (item.label) return [item.label, item.detail].filter(Boolean).join(' · ');
+    if (section === 'inquiries') return [item.name, item.email, dateLabel(item.submitted_at)].filter(Boolean).join(' · ');
+    if (section === 'visits') return [item.project, entryKind[item.entry_type], dateLabel(item.observed_on), visitLocation(item), item.recorder]
+      .filter(Boolean).join(' · ');
+    return item.name;
+  };
 
   const dateLabel = value => value ? new Intl.DateTimeFormat('en', {
     dateStyle: 'medium', timeZone: value.length === 10 ? 'UTC' : 'Pacific/Guadalcanal',
@@ -66,13 +80,15 @@
   async function start() {
     try {
       actor = await request('/me');
-      node('role').textContent = 'Admin';
+      node('role').textContent = actor.fullAccess ? 'Admin' : 'Editor';
       node('email').textContent = actor.email;
-      const current = await request('/options');
-      staffOptions = current.staff;
-      choices.giving = Object.fromEntries(current.ranges.map(range => [range.code, range.label]));
+      if (actor.fullAccess) {
+        const current = await request('/options');
+        staffOptions = current.staff;
+        choices.giving = Object.fromEntries(current.ranges.map(range => [range.code, range.label]));
+      }
       node('workspace').hidden = false;
-      node('tabs').innerHTML = Object.entries(sections).map(([name, section]) =>
+      node('tabs').innerHTML = Object.entries(sections).filter(([name]) => actor.fullAccess || name === 'documents' || recordTypes.includes(name)).map(([name, section]) =>
         `<a class="crm-tab" href="#${name}" data-tab="${name}">${section.title}</a>`
       ).join('');
       window.addEventListener('hashchange', showTab);
@@ -84,16 +100,22 @@
 
   function showTab() {
     const requested = location.hash.slice(1);
-    const next = Object.hasOwn(sections, requested) ? requested : 'inquiries';
+    const allowed = Object.hasOwn(sections, requested) && (actor.fullAccess || recordTypes.includes(requested) || requested === 'documents');
+    const next = allowed ? requested : 'inquiries';
     if (next === section) return;
-    const initialQuery = !section && next === 'inquiries' ? new URLSearchParams(location.search) : new URLSearchParams();
+    const initialQuery = !section ? new URLSearchParams(location.search) : new URLSearchParams();
+    managing = recordTypes.includes(next) && (!actor.fullAccess || initialQuery.get('manage') === '1');
+    archived = managing && initialQuery.get('archived') === '1';
+    selected.clear();
     const initialType = initialQuery.get('type');
     const initialStatus = initialQuery.get('status');
     section = next;
     page = 1;
     query = new URLSearchParams();
-    if (Object.hasOwn(choices.types, initialType)) query.set('type', initialType);
-    if (Object.hasOwn({ ...choices.status, overdue: 'Response overdue' }, initialStatus)) query.set('status', initialStatus);
+    if (next === 'inquiries' && !managementList()) {
+      if (Object.hasOwn(choices.types, initialType)) query.set('type', initialType);
+      if (Object.hasOwn({ ...choices.status, overdue: 'Response overdue' }, initialStatus)) query.set('status', initialStatus);
+    }
     setNotice('');
     for (const link of node('tabs').children) {
       if (link.dataset.tab === section) link.setAttribute('aria-current', 'page');
@@ -101,22 +123,48 @@
     }
     node('title').textContent = sections[section].title;
     node('description').textContent = sections[section].description;
-    node('actions').innerHTML = section === 'inquiries'
+    renderActions();
+    buildFilters();
+    void loadResults();
+  }
+
+  function renderActions() {
+    node('actions').innerHTML = !actor.fullAccess || section === 'documents' ? ''
+      : section === 'inquiries'
       ? action('Add inquiry', 'new-inquiry', '') + `<a class="crm-secondary" id="crm-export" href="${apiPath}/inquiries/export">Export CSV</a>`
       : Object.hasOwn(profiles, section) ? action('Add ' + profiles[section].toLowerCase(), 'new-profile', '')
       : section === 'visits' ? '<a class="button" href="/admin/visits/new">Add visit</a>'
       : section === 'university-projects' ? `<a class="crm-secondary" href="/admin/university-projects">Open university project review</a>
         <a class="crm-secondary" href="/admin/university-projects/opportunities">Manage posted problems</a>`
       : '<a class="crm-secondary" href="/admin/visits">Open visit review</a>';
-    if (['businesses', 'projects', 'visits', 'inquiries'].includes(section)) {
-      node('actions').insertAdjacentHTML('beforeend', `<a class="crm-secondary" href="/admin/records/${section}">Manage records</a>`);
+    if (recordTypes.includes(section) && actor.fullAccess) {
+      node('actions').insertAdjacentHTML('beforeend', action(managing ? 'Done managing' : 'Manage records', 'manage-records', ''));
     }
-    buildFilters();
-    void loadResults();
+    renderManagement();
+  }
+
+  function renderManagement() {
+    const bar = node('management');
+    bar.hidden = !managing;
+    if (!managing) return;
+    bar.querySelector('[data-selected]').textContent = selected.size + ' selected';
+    bar.querySelector('[data-command="merge-records"]').hidden = archived;
+    bar.querySelector('[data-command="merge-records"]').disabled = selected.size !== 2;
+    bar.querySelector('[data-command="archive-records"]').hidden = archived;
+    bar.querySelector('[data-command="archive-records"]').disabled = !selected.size;
+    bar.querySelector('[data-command="restore-records"]').hidden = !archived;
+    bar.querySelector('[data-command="restore-records"]').disabled = !selected.size;
+    bar.querySelector('[data-record-scope]').value = archived ? 'archived' : 'active';
   }
 
   function buildFilters() {
-    if (Object.hasOwn(profiles, section)) {
+    if (managementList()) {
+      filters.hidden = false;
+      filters.innerHTML = textField('q', 'Search by name or ID', query.get('q') || '', 'maxlength="160"') +
+        '<div class="crm-filter-actions"><button type="submit" class="button">Search</button></div>';
+      return;
+    }
+    if (section === 'documents' || Object.hasOwn(profiles, section)) {
       filters.hidden = true;
       filters.replaceChildren();
       return;
@@ -143,6 +191,8 @@
 
   filters.addEventListener('submit', event => {
     event.preventDefault();
+    selected.clear();
+    renderManagement();
     query = new URLSearchParams([...new FormData(filters)].filter(([, value]) => value));
     page = 1;
     void loadResults();
@@ -151,22 +201,31 @@
   async function loadResults() {
     const current = ++generation;
     const currentSection = section;
+    const compact = managementList();
     const parameters = new URLSearchParams(query);
+    if (compact && archived) parameters.set('archived', '1');
     parameters.set('page', page);
     const exportLink = node('export');
     if (exportLink) exportLink.href = apiPath + '/inquiries/export?' + query;
     resultPanel.innerHTML = '<p class="crm-empty">Loading records…</p>';
     node('pagination').hidden = true;
     try {
-      const data = await request('/' + currentSection + '?' + parameters);
+      const path = compact ? '/records/' + currentSection : '/' + currentSection;
+      const data = await request(path + '?' + parameters);
       if (current !== generation) return;
+      if (currentSection === 'documents') {
+        resultPanel.innerHTML = data.html;
+        return;
+      }
       rows = data.items;
       if (!rows.length && page > 1) {
         page -= 1;
         void loadResults();
         return;
       }
-      resultPanel.innerHTML = rows.length ? renderRows(currentSection, rows) : emptyMessage(currentSection);
+      resultPanel.innerHTML = rows.length
+        ? compact ? renderManagedRows(rows) : renderRows(currentSection, rows)
+        : emptyMessage(currentSection);
       node('pagination').hidden = !data.more && page === 1;
       node('pagination').innerHTML = (page > 1 ? action('Previous', 'previous', '') : '') +
         `<span>Page ${page}</span>` + (data.more ? action('Next', 'next', '') : '');
@@ -176,16 +235,34 @@
   }
 
   function emptyMessage(current) {
-    const message = query.size ? 'No records match these filters.' : {
+    const message = archived ? 'No archived or merged records match this view.'
+      : query.size ? 'No records match these filters.' : {
       inquiries: 'No inquiries yet.', visits: 'No field visits have been recorded.', photos: 'No visit photos have been uploaded.',
       businesses: 'No businesses yet.', projects: 'No projects yet.', 'university-projects': 'No university project applications yet.',
     }[current];
     return `<p class="crm-empty">${message}</p>`;
   }
 
-  function table(headings, items) {
+  function rowStart(item) {
+    if (!managing) return '<tr>';
+    const id = recordId(item);
+    const control = item.merged_into ? 'Merged' : `<input type="checkbox" data-select-record value="${esc(id)}"
+      aria-label="Select ${esc(recordLabel(item))}"${selected.has(id) ? ' checked' : ''}>`;
+    return `<tr><td data-label="Select">${control}</td>`;
+  }
+
+  function renderManagedRows(entries) {
+    return table(['Record', 'Status', 'Actions'], entries.map(item => `${rowStart(item)}
+      <td data-label="Record"><div><strong>${esc(recordLabel(item))}</strong>
+        <p class="crm-meta crm-business-description">${esc(item.summary)}</p></div></td>
+      <td data-label="Status">${item.merged_into ? 'Merged' : item.archived_at ? 'Archived' : 'Active'}</td>
+      <td data-label="Actions"><a class="crm-secondary" href="/admin/records/${section}/${esc(item.id)}">View history</a></td></tr>`), true);
+  }
+
+  function table(headings, items, selectable = false) {
+    if (selectable && managing) headings = ['Select', ...headings];
     return `<div class="crm-table-wrap"><table class="crm-table"><thead><tr>${headings.map(heading =>
-      `<th scope="col"${heading === 'Actions' ? ' data-no-sort' : ''}>${heading}</th>`).join('')}</tr></thead><tbody>${items.join('')}</tbody></table></div>`;
+      `<th scope="col"${['Actions', 'Select'].includes(heading) ? ' data-no-sort' : ''}>${heading}</th>`).join('')}</tr></thead><tbody>${items.join('')}</tbody></table></div>`;
   }
 
   function renderRows(current, entries) {
@@ -196,7 +273,7 @@
       const { count, revenue, reportingMonth } = window.srcaCrmProfiles;
       const metrics = business ? [metric, 'Hours worked', 'Monthly revenue', 'Reporting month'] : [metric, 'Latest people served'];
       return table([label, 'Location', 'Start date', ...metrics, 'Visits logged', 'Last visit', 'Website', 'Actions'], entries.map(item => `
-      <tr><td data-label="${label}" data-sort-value="${esc(item.name)}"><div><span class="crm-name">${esc(item.name)}</span>
+      ${rowStart(item)}<td data-label="${label}" data-sort-value="${esc(item.name)}"><div><span class="crm-name">${esc(item.name)}</span>
       <p class="crm-meta crm-business-description">${esc(item.description)}</p></div></td>
       <td data-label="Location">${esc(item.location || '—')}</td><td data-label="Start date">${tableDate(item.started_on) || '—'}</td>
       <td data-label="${metric}"><div class="${business ? '' : 'crm-business-description'}">${esc((business ? item.employees : item.progress) ?? '-')}</div></td>
@@ -208,7 +285,7 @@
       <td data-label="Last visit">${tableDate(item.last_visit_on) || '—'}</td>
       <td data-label="Website">${item.is_public ? 'Published' : 'Unpublished'}</td>
       <td data-label="Actions">${action('Edit', 'edit-profile', item.initiative_id)}
-        <a class="crm-secondary" href="/admin/records/${current}/${esc(item.initiative_id)}">Manage</a></td></tr>`));
+        ${managing ? '' : action('Manage', 'manage-records', item.initiative_id)}</td></tr>`), true);
     }
     if (current === 'university-projects') {
       return table(['Project', 'University', 'Status', 'Milestones', 'Funding', 'Submitted', 'Actions'], entries.map(item => `
@@ -222,19 +299,19 @@
             '<br>Released ' + funding(item.released, item.approved_currency_code)
           : 'Awaiting approval'}</div></td>
         <td data-label="Submitted">${tableDate(item.submitted_on)}</td>
-        <td data-label="Actions"><a class="crm-secondary crm-open-project" href="/admin/university-projects/${esc(item.application_id)}">Open project</a></td></tr>`));
+        <td data-label="Actions"><a class="crm-secondary" href="/admin/university-projects/${esc(item.application_id)}">Open project</a></td></tr>`));
     }
     if (current === 'photos') return photoCards(entries);
     if (current === 'visits') return table(['Record', 'Date', 'Field rep', 'Status', 'Actions'], entries.map(item => `
-      <tr><td data-label="Record" data-sort-value="${esc(item.project)}"><div><span class="crm-name">${esc(item.project)}</span><p class="crm-meta">${esc([entryKind[item.entry_type], visitLocation(item)].filter(Boolean).join(" · "))}</p></div></td>
+      ${rowStart(item)}<td data-label="Record" data-sort-value="${esc(item.project)}"><div><span class="crm-name">${esc(item.project)}</span><p class="crm-meta">${esc([entryKind[item.entry_type], visitLocation(item)].filter(Boolean).join(" · "))}</p></div></td>
       <td data-label="Visit date">${tableDate(item.observed_on)}</td><td data-label="Field rep">${esc(item.recorder)}</td><td data-label="Status"><div>${badge(item.status, choices.review)}</div></td>
-      <td data-label="Actions"><a class="crm-secondary" href="/admin/visits/${esc(item.entry_id)}">Open visit</a></td></tr>`));
+      <td data-label="Actions"><a class="crm-secondary" href="/admin/visits/${esc(item.entry_id)}">Open visit</a></td></tr>`), true);
     return table(['Contact', 'Type and pillar', 'Status', 'Owner', 'Received', 'Actions'], entries.map(item => `
-      <tr><td data-label="Record" data-sort-value="${esc(item.name)}"><div><span class="crm-name">${esc(item.name)}</span><p class="crm-meta">${esc(item.organization_name || item.email)}</p></div></td>
+      ${rowStart(item)}<td data-label="Record" data-sort-value="${esc(item.name)}"><div><span class="crm-name">${esc(item.name)}</span><p class="crm-meta">${esc(item.organization_name || item.email)}</p></div></td>
       <td data-label="Type" data-sort-value="${esc(choices.types[item.inquiry_type])}"><div>${esc(choices.types[item.inquiry_type])}<p class="crm-meta">${esc([projectLabel(item), pillarNames(item.pillars)].filter(Boolean).join(" · "))}</p></div></td>
       <td data-label="Status" data-sort-value="${esc(choices.status[item.status] || item.status)}"><div>${badge(item.status, choices.status)}${item.needs_response ? '<br><span class="crm-pill" data-state="overdue">Response overdue</span>' : ''}</div></td>
       <td data-label="Owner">${esc(item.owner_email || 'Unassigned')}</td><td data-label="Received">${tableDate(item.submitted_at)}</td>
-      <td data-label="Actions">${action('Open', 'edit-inquiry', item.inquiry_id)}</td></tr>`));
+      <td data-label="Actions">${action('Open', 'edit-inquiry', item.inquiry_id)}</td></tr>`), true);
   }
 
   function photoCards(photos) {
@@ -293,7 +370,7 @@
 ${item.receipt ? `<details><summary>Original university inquiry</summary>
         <p class="crm-meta">${item.receipt.sent_at ? "Email copy sent" : item.receipt.attempt_count >= 8 ? "Email copy failed" : "Email copy queued"}</p>
         <p class="crm-message">${esc(item.receipt.receipt_text)}</p></details>` : ''}
-      ${inquiryId ? `<p><a href="/admin/records/inquiries/${esc(inquiryId)}">Merge or view merged records</a></p>` : ''}
+      ${inquiryId ? `<p><a href="/admin/records/inquiries/${esc(inquiryId)}">View merge history</a></p>` : ''}
       ${inquiryId ? `<p><a href="/admin/inquiries/${esc(inquiryId)}/triage">AI classification and staff review</a> · <a href="/admin/inquiries/${esc(inquiryId)}/replies">AI draft replies for staff review</a></p>` : ''}<form id="crm-edit-inquiry"><div class="fields-grid">
         ${owner}${inquiryId ? selectField('status', 'Status', choices.status, item.status) : ''}</div>
         <div data-inquiry-fields class="field-stack"></div>
@@ -349,13 +426,60 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
     }
   }
 
+  function toggleManagement(id) {
+    managing = !managing;
+    selected.clear();
+    if (id) {
+      const row = rows.find(item => recordId(item) === id);
+      if (row) selected.set(id, recordLabel(row));
+    }
+    if (archived) {
+      archived = false;
+      page = 1;
+      query = new URLSearchParams();
+      buildFilters();
+    }
+    renderActions();
+    void loadResults();
+  }
+
+  function confirmRecords(command) {
+    const batch = [...selected];
+    const change = { 'merge-records': 'merge', 'archive-records': 'archive', 'restore-records': 'restore' }[command];
+    const merge = change === 'merge';
+    if (!batch.length || (merge && batch.length !== 2)) return;
+    const sectionName = section;
+    const label = { merge: 'Merge selected records', archive: 'Delete selected records', restore: 'Restore selected records' }[change];
+    const content = merge ? `<p>Choose which record to keep. The other record will move to its merge history.</p>
+      <fieldset><legend>Record to keep</legend>${batch.map(([id, name]) =>
+        `<label><input type="radio" name="target" value="${esc(id)}" required> ${esc(name)} <span class="crm-meta">(${esc(id)})</span></label>`).join('')}</fieldset>`
+      : `<p>${change === 'archive' ? 'Deleted records will move to Archived, where they can be restored.' : 'These records will return to the active list.'}</p>
+        <ul>${batch.map(([, name]) => `<li>${esc(name)}</li>`).join('')}</ul>`;
+    showDialog(label, `<form>${content}${formFooter(label)}</form>`);
+    bind(dialogBody.querySelector('form'), async () => {
+      const form = dialogBody.querySelector('form');
+      await request('/records/' + sectionName, 'POST', {
+        action: change, ids: batch.map(([id]) => id), ...(merge ? { target: new FormData(form).get('target') } : {}),
+      });
+      selected.clear();
+      renderManagement();
+      saved({ merge: 'Records merged.', archive: 'Records moved to Archived.', restore: 'Records restored.' }[change]);
+    });
+  }
+
   async function onCommand(button) {
     const command = button.dataset.command;
     const ref = button.dataset.record;
     const row = rows.find(value => [value.entry_id, value.item_id, value.inquiry_id].includes(ref));
-    if (command === 'clear') {
-      buildFilters();
+    if (command === 'manage-records') {
+      toggleManagement(ref);
+    } else if (['merge-records', 'archive-records', 'restore-records'].includes(command)) {
+      confirmRecords(command);
+    } else if (command === 'clear') {
+      selected.clear();
+      renderManagement();
       query = new URLSearchParams();
+      buildFilters();
       page = 1;
       await loadResults();
     } else if (command === 'previous' || command === 'next') {
@@ -392,6 +516,37 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
       } else setNotice(error.message);
     }
   });
+  node('management').addEventListener('change', event => {
+    if (!event.target.matches('[data-record-scope]')) return;
+    archived = event.target.value === 'archived';
+    selected.clear();
+    page = 1;
+    query = new URLSearchParams();
+    renderManagement();
+    buildFilters();
+    void loadResults();
+  });
+
+  resultPanel.addEventListener('change', event => {
+    const input = event.target.closest('[data-select-record]');
+    if (!input) return;
+    if (input.checked && selected.size >= 50) {
+      input.checked = false;
+      setNotice('Select up to 50 records at a time.');
+      return;
+    }
+    const item = rows.find(row => recordId(row) === input.value);
+    if (input.checked && item) selected.set(input.value, recordLabel(item));
+    else selected.delete(input.value);
+    renderManagement();
+  });
+
+  document.addEventListener('crm-document-saved', () => {
+    if (section !== 'documents') return;
+    setNotice('PDF saved as a draft. Use the section’s review link to publish it.');
+    void loadResults();
+  });
+
   node('dialog-close').addEventListener('click', () => dialog.close());
   void start();
 })();

@@ -33,7 +33,7 @@ function scope(type) {
 function records(type) {
   const status = `t.${type.archived} AS archived_at, t.merged_into`;
   if (type.kind) return `SELECT t.initiative_id AS id, t.name AS label, ${status},
-    p.description AS summary
+    p.description AS summary, NULL::text AS detail
     FROM initiative t LEFT JOIN ${type.kind}_profile p USING (initiative_id)`;
   if (type.table === 'inquiry') return `SELECT t.inquiry_id AS id, concat(c.name, ' · ', c.email_display) AS label,
     ${status}, t.message AS summary, t.submitted_at::date::text AS detail
@@ -75,67 +75,85 @@ async function mergeInquiries(client, source, target) {
     FROM inquiry source JOIN crm_contact c USING (crm_record_id)
     CROSS JOIN inquiry target WHERE source.inquiry_id=$1 AND target.inquiry_id=$2
     ON CONFLICT DO NOTHING`, [source, target]);
-  await client.query(`UPDATE crm_email_outbox SET cancelled_at=now() WHERE inquiry_id=$1
-    AND receipt_text IS NULL AND sent_at IS NULL AND cancelled_at IS NULL`, [source]);
+  await cancelInquiryMail(client, source);
 }
 
-async function change(type, id, action, target, actorId) {
+async function cancelInquiryMail(client, id) {
+  await client.query(`UPDATE crm_email_outbox SET cancelled_at=now() WHERE inquiry_id=$1
+    AND receipt_text IS NULL AND sent_at IS NULL AND cancelled_at IS NULL`, [id]);
+}
+
+async function change(client, type, id, action, target, actorId) {
   if (id === target) throw httpError(400, 'Choose a different record to keep.');
+  const { rows } = await client.query(`SELECT t.${type.key} AS id, t.${type.archived} AS archived_at, t.merged_into,
+    ${type.table === 'field_entry' ? 't.initiative_id, t.entry_type' : 'NULL AS entry_type'}
+    FROM ${type.table} t WHERE (t.${type.key}=$1 OR t.${type.key}=$2)
+      AND ${scope(type)} ORDER BY t.${type.key} FOR UPDATE`, [id, target]);
+  const source = rows.find(row => row.id === id);
+  const kept = rows.find(row => row.id === target);
+  if (!source) throw httpError(404, 'Record not found.');
+  if (source.merged_into) {
+    if (action === 'merge' && source.merged_into === target) return;
+    throw httpError(409, 'This record has already been merged.');
+  }
+  if ((action === 'restore' && !source.archived_at) || (action === 'archive' && source.archived_at)) return;
+  if (action === 'merge') {
+    if (!kept || kept.archived_at) throw httpError(409, 'Choose an active record of the same type to keep.');
+    if (type.table === 'field_entry' && (source.initiative_id !== kept.initiative_id || source.entry_type !== kept.entry_type)) {
+      throw httpError(400, 'Choose a record of the same kind for the same business or project.');
+    }
+    if (type.kind) await mergeInitiatives(client, type, id, target);
+    if (type.table === 'inquiry') await mergeInquiries(client, id, target);
+    await client.query(`UPDATE ${type.table} SET merged_into=$2 WHERE merged_into=$1`, [id, target]);
+  }
+  await client.query(`UPDATE ${type.table}
+    SET ${type.archived}=${action === 'restore' ? 'NULL' : 'COALESCE(' + type.archived + ', now())'}, merged_into=$2
+    WHERE ${type.key}=$1`, [id, target]);
+  if (type.table === 'inquiry' && action === 'archive') await cancelInquiryMail(client, id);
+  await recordAudit(client, actorId, type.noun + '_' + { archive: 'archived', restore: 'restored', merge: 'merged' }[action],
+    type.table, id, target ? { kept_record_id: target } : null);
+}
+
+async function listManagedRecords(key, query, limit, offset) {
+  const type = typeFor(key);
+  const archived = query.archived === '1';
+  const search = input(query.q, 'search', 160, false) || '';
+  const { rows } = await getPool().query(`SELECT * FROM (${records(type)} WHERE ${scope(type)}) records
+    WHERE (archived_at IS NOT NULL)=$1 AND strpos(lower(concat_ws(' ', label, id::text, detail)), lower($2))>0
+    ORDER BY label, id LIMIT $3 OFFSET $4`, [archived, search, limit, offset]);
+  return rows;
+}
+
+async function manageRecords(key, body, actorId) {
+  const type = typeFor(key);
+  const { action, ids } = body;
+  if (!['archive', 'restore', 'merge'].includes(action) || !Array.isArray(ids) || !ids.length || ids.length > 50) {
+    throw httpError(400, 'Choose a valid action and select up to 50 records.');
+  }
+  const selected = [...new Set(ids.map(id => idFor(type, id)))];
+  let target = null;
+  if (action === 'merge') {
+    target = idFor(type, body.target);
+    if (selected.length !== 2 || !selected.includes(target)) throw httpError(400, 'Select two records and choose which one to keep.');
+  }
   await transaction(async client => {
-    await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1::text, 7))`, [type.table]);
-    const { rows } = await client.query(`SELECT t.${type.key} AS id, t.${type.archived} AS archived_at, t.merged_into,
-      ${type.table === 'field_entry' ? 't.initiative_id, t.entry_type' : 'NULL AS entry_type'}
-      FROM ${type.table} t WHERE (t.${type.key}=$1 OR t.${type.key}=$2)
-        AND ${scope(type)} ORDER BY t.${type.key} FOR UPDATE`, [id, target]);
-    const source = rows.find(row => row.id === id);
-    const kept = rows.find(row => row.id === target);
-    if (!source) throw httpError(404, 'Record not found.');
-    if (source.merged_into) {
-      if (action === 'merge' && source.merged_into === target) return;
-      throw httpError(409, 'This record has already been merged.');
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 7))', [type.table]);
+    for (const id of selected.filter(id => id !== target).sort()) {
+      await change(client, type, id, action, target, actorId);
     }
-    if ((action === 'restore' && !source.archived_at) || (action === 'archive' && source.archived_at)) return;
-    if (action === 'merge') {
-      if (!kept || kept.archived_at) throw httpError(409, 'Choose an active record of the same type to keep.');
-      if (type.table === 'field_entry' && (source.initiative_id !== kept.initiative_id || source.entry_type !== kept.entry_type)) {
-        throw httpError(400, 'Choose a record of the same kind for the same business or project.');
-      }
-      if (type.kind) await mergeInitiatives(client, type, id, target);
-      if (type.table === 'inquiry') await mergeInquiries(client, id, target);
-      await client.query(`UPDATE ${type.table} SET merged_into=$2 WHERE merged_into=$1`, [id, target]);
-    }
-    await client.query(`UPDATE ${type.table}
-      SET ${type.archived}=${action === 'restore' ? 'NULL' : 'COALESCE(' + type.archived + ', now())'}, merged_into=$2
-      WHERE ${type.key}=$1`, [id, target]);
-    await recordAudit(client, actorId, type.noun + '_' + { archive: 'archived', restore: 'restored', merge: 'merged' }[action],
-      type.table, id, target ? { kept_record_id: target } : null);
   });
 }
 
 function registerStaffRecords(app, send) {
   const access = [staffAccess, requirePermission('records.manage')];
   const link = (key, id) => `${root}/${key}${id ? '/' + encodeURIComponent(id) : ''}`;
-  const nav = `<p>${Object.entries(labels).map(([key, label]) => `<a href="${link(key)}">${label}</a>`).join(' · ')}</p>`;
-  app.get(root, ...access, (_req, res) => res.redirect(link('businesses')));
-  app.get(root + '/:type', ...access, async (req, res) => {
-    const key = req.params.type;
-    const type = typeFor(key);
-    const archived = req.query.archived === '1';
-    const search = input(req.query.q, 'search', 160, false) || '';
-    const offset = req.query.offset ? Number(req.query.offset) : 0;
-    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) throw httpError(400, 'Invalid page.');
-    const { rows } = await getPool().query(`SELECT * FROM (${records(type)} WHERE ${scope(type)}) records
-      WHERE (archived_at IS NOT NULL)=$1 AND strpos(lower(concat_ws(' ', label, id::text)), lower($2))>0
-      ORDER BY label, id LIMIT 51 OFFSET $3`, [archived, search, offset]);
-    const pageLink = next => link(key) + '?' + new URLSearchParams({ q: search, archived: archived ? '1' : '0', offset: next });
-    send(req, res, 'Manage ' + labels[key].toLowerCase(), `${nav}
-      <form class="staff-actions" method="get"><label class="staff-field">Search by name or ID <input name="q" value="${h(search)}" maxlength="160"></label>
-      <label class="staff-field">Records <select name="archived"><option value="0">Active</option><option value="1"${archived ? ' selected' : ''}>Archived and merged</option></select></label>
-      <button class="button">Search</button></form>
-      ${rows.length ? `<ul>${rows.slice(0, 50).map(row => `<li><a href="${link(key, row.id)}">${h(row.label)}</a>
-        ${row.detail ? ' · ' + h(row.detail) : ''} · <code>${h(row.id)}</code>${row.merged_into ? ' · Merged' : ''}</li>`).join('')}</ul>` : '<p>No matching records.</p>'}
-      <p>${offset ? `<a href="${h(pageLink(Math.max(0, offset - 50)))}">Previous page</a>` : ''}
-      ${rows.length > 50 ? `<a href="${h(pageLink(offset + 50))}">Next page</a>` : ''}</p>`);
+  const workspace = (key, archived = false) => '/admin/crm?' + new URLSearchParams({
+    manage: '1', ...(archived ? { archived: '1' } : {}),
+  }) + '#' + key;
+  app.get(root, ...access, (_req, res) => res.redirect(workspace('businesses')));
+  app.get(root + '/:type', ...access, (req, res) => {
+    typeFor(req.params.type);
+    res.redirect(workspace(req.params.type, req.query.archived === '1'));
   });
 
   app.get(root + '/:type/:id', ...access, async (req, res) => {
@@ -146,31 +164,12 @@ function registerStaffRecords(app, send) {
     const { rows: [item] } = await getPool().query(query + ` AND t.${type.key}=$1`, [id]);
     if (!item) throw httpError(404, 'Record not found.');
     const { rows: history } = await getPool().query(query + ' AND t.merged_into=$1 ORDER BY label, id', [id]);
-    const lookup = input(req.query.target, 'merge search', 160, false) || '';
-    const candidates = item.merged_into ? [] : (await getPool().query(`SELECT id, label${type.kind ? '' : ', detail'} FROM
-      (${query} AND t.${type.key}<>$1 AND t.${type.archived} IS NULL
-        ${key === 'visits' ? 'AND (t.initiative_id,t.entry_type)=(SELECT initiative_id,entry_type FROM field_entry WHERE entry_id=$1)' : ''}) matches
-      WHERE strpos(lower(concat_ws(' ', label, id::text)), lower($2))>0 ORDER BY label, id LIMIT 50`, [id, lookup])).rows;
-    const post = (action, controls, label) => `<form method="post" class="staff-actions">
-      <input type="hidden" name="csrf" value="${h(req.session.csrf)}"><input type="hidden" name="action" value="${action}">
-      ${controls}<button class="button" type="submit">${label}</button></form>`;
     const details = key === 'visits' ? `<p><a href="/admin/visits/${id}">Open visit details and photos</a></p>`
       : key === 'inquiries' ? `<p><a href="/admin/records/inquiries/${id}/history">Open inquiry contacts, notes and replies</a></p>` : '';
-    const merge = item.merged_into ? `<p>Merged into <a href="${link(key, item.merged_into)}">record ${h(item.merged_into)}</a>.</p>`
-      : `<section class="staff-panel staff-stack"><h2>Merge duplicate</h2>
-        <p>The record you select keeps its primary details. This record joins its history and leaves the active list. This action cannot be undone here.</p>
-        <form method="get" class="staff-actions"><label class="staff-field">Find a record to keep <input name="target" maxlength="160" value="${h(lookup)}"></label>
-          <button class="button">Find records</button></form>
-        ${candidates.length ? post('merge', `<label class="staff-field record-target">Record to keep <select name="target" required>
-          <option value="">Choose a record</option>${candidates.map(row => `<option value="${h(row.id)}">${h(row.label)}${row.detail ? ' · ' + h(row.detail) : ''} · ${h(row.id)}</option>`).join('')}</select></label>
-          <label><input name="confirm" type="checkbox" value="1" required> Confirm merge</label>`, 'Merge duplicate') : '<p>No matching active records.</p>'}
-      </section>`;
-    send(req, res, item.label, `<p><a href="${link(key)}">Back to ${labels[key].toLowerCase()}</a> · ID <code>${h(id)}</code></p>
-      ${req.query.saved === '1' ? '<p class="staff-notice" role="status">Changes saved.</p>' : ''}
+    send(req, res, item.label, `<p><a href="${h(workspace(key, Boolean(item.archived_at)))}">Back to ${labels[key].toLowerCase()}</a></p>
       <p>${item.merged_into ? 'Merged' : item.archived_at ? 'Archived' : 'Active'}${item.detail ? ' · ' + h(item.detail) : ''}</p>
       <p>${h(item.summary)}</p>${details}
-      ${key !== 'inquiries' && !item.merged_into ? post(item.archived_at ? 'restore' : 'archive', '', item.archived_at ? 'Restore record' : 'Archive record') : ''}
-      ${merge}
+      ${item.merged_into ? `<p><a href="${link(key, item.merged_into)}">View the record kept in the merge</a></p>` : ''}
       ${history.length ? `<section class="staff-panel"><h2>Merged records</h2><ul>
         ${history.map(row => `<li><a href="${link(key, row.id)}">${h(row.label)}</a> · ${h(row.id)}</li>`).join('')}</ul></section>` : ''}`);
   });
@@ -207,9 +206,9 @@ function registerStaffRecords(app, send) {
     }
     if (action === 'merge' && req.body.confirm !== '1') throw httpError(400, 'Confirm the merge before continuing.');
     const target = action === 'merge' ? idFor(type, req.body.target) : null;
-    await change(type, id, action, target, req.staffId);
-    res.redirect(303, link(key, target || id) + '?saved=1');
+    await manageRecords(key, { action, ids: target ? [id, target] : [id], target }, req.staffId);
+    res.redirect(303, workspace(key));
   });
 }
 
-module.exports = { registerStaffRecords };
+module.exports = { registerStaffRecords, listManagedRecords, manageRecords };

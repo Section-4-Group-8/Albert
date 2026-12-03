@@ -13,6 +13,13 @@
         <div><h2 id="crm-title"></h2><p id="crm-description"></p></div>
         <div id="crm-actions" class="crm-actions"></div>
       </header>
+      <div id="crm-management" class="crm-actions crm-management" hidden>
+        <label>Show records <select data-record-scope><option value="active">Active</option><option value="archived">Archived and merged</option></select></label>
+        <span data-selected role="status">0 selected</span>
+        <button type="button" class="crm-secondary" data-command="merge-records" disabled>Merge selected</button>
+        <button type="button" class="crm-secondary crm-danger" data-command="archive-records" disabled>Delete selected</button>
+        <button type="button" class="crm-secondary" data-command="restore-records" hidden disabled>Restore selected</button>
+      </div>
       <form id="crm-filters" class="crm-filters" aria-label="Filter records" hidden></form>
       <div id="crm-results" aria-live="polite"></div>
       <nav id="crm-pagination" class="crm-pagination" aria-label="Result pages" hidden></nav>

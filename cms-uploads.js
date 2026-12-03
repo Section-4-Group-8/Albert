@@ -52,6 +52,21 @@ async function changePhoto(id, body, actor, withdraw) {
   });
 }
 
+async function renderCrmDocuments(req) {
+  const sections = await Promise.all(Object.keys(categories).map(key => cms.readSection('accountability', key)));
+  return sections.map(model => `<section class="staff-panel staff-stack"><h2>${categories[model.section.key]}</h2>
+      <p><a href="/admin/content/accountability/${model.section.key}">Review, edit or publish this section</a></p>
+      <form class="staff-stack" data-upload="pdf" method="post" action="/admin/crm/documents/${model.section.key}">
+        ${token(req)}<input type="hidden" name="latest" value="${h(model.latestId)}">
+        <label class="staff-field">Document to replace <select name="replace"><option value="">Add a new document</option>
+          ${model.assets.filter(item => item.item_type === 'document').map(item =>
+            `<option value="${h(item.item_id)}">${h(item.alt_text || item.storage_key)}</option>`).join('')}</select></label>
+        <label class="staff-field">Public document title <input name="title" maxlength="180" required></label>
+        <label class="staff-field">PDF file (up to 10 MB) <input name="file" type="file" accept=".pdf,application/pdf" required></label>
+        <p data-upload-error role="alert" hidden></p><div><button class="button">Save PDF to draft</button></div>
+      </form></section>`).join('');
+}
+
 function registerCmsUploads(app, send) {
   const access = [staffAccess, requirePermission('content.edit')];
   const preview = root + '/pdf';
@@ -68,26 +83,11 @@ function registerCmsUploads(app, send) {
     const search = input(req.query.q, 'photo name', 120, false) || '';
     const offset = req.query.offset ? Number(req.query.offset) : 0;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) throw httpError(400, 'Invalid page.');
-    const [photos, ...sections] = await Promise.all([
-      getPool().query(`SELECT upload_id, photo_name, withdrawn_at FROM business_photo_upload
-        WHERE strpos(lower(photo_name), lower($1))>0 ORDER BY photo_name, upload_id LIMIT 51 OFFSET $2`, [search, offset]),
-      ...Object.keys(categories).map(key => cms.readSection('accountability', key)),
-    ]);
-    const pdfs = sections.map(model => `<section class="staff-panel staff-stack"><h2>${categories[model.section.key]}</h2>
-      <p><a href="/admin/content/accountability/${model.section.key}">Review, edit or publish this section</a></p>
-      <form class="staff-stack" data-upload="pdf" method="post" action="${preview}/${model.section.key}">
-        ${token(req)}<input type="hidden" name="latest" value="${h(model.latestId)}">
-        <label class="staff-field">Document to replace <select name="replace"><option value="">Add a new document</option>
-          ${model.assets.filter(item => item.item_type === 'document').map(item =>
-            `<option value="${h(item.item_id)}">${h(item.alt_text || item.storage_key)}</option>`).join('')}</select></label>
-        <label class="staff-field">Public document title <input name="title" maxlength="180" required></label>
-        <label class="staff-field">PDF file (up to 10 MB) <input name="file" type="file" accept=".pdf,application/pdf" required></label>
-        <p data-upload-error role="alert" hidden></p><div><button class="button">Save PDF to draft</button></div>
-      </form></section>`).join('');
+    const photos = await getPool().query(`SELECT upload_id, photo_name, withdrawn_at FROM business_photo_upload
+      WHERE strpos(lower(photo_name), lower($1))>0 ORDER BY photo_name, upload_id LIMIT 51 OFFSET $2`, [search, offset]);
     const page = next => `${root}?${h(new URLSearchParams({ q: search, offset: next }))}#crm-uploads`;
-    send(req, res, 'Manage website uploads', `<p><a href="/admin/content">Back to Website content</a></p>
-      <p>PDF uploads create a draft for review. Publish the section when its documents are ready to go live.</p>
-      ${pdfs}<section class="staff-panel staff-stack" id="crm-uploads"><h2>CRM photo uploads</h2>
+    send(req, res, 'Manage CRM photo uploads', `<p><a href="/admin/content">Back to Website content</a></p>
+      <section class="staff-panel staff-stack" id="crm-uploads"><h2>CRM photo uploads</h2>
       <form class="staff-actions" method="get" action="${root}#crm-uploads">
         <label class="staff-field">Photo name <input name="q" value="${h(search)}" maxlength="120"></label><button class="button">Search</button></form>
       ${photos.rows.length ? `<ul>${photos.rows.slice(0, 50).map(photo => `<li><a href="${root}/photos/${h(photo.upload_id)}">
@@ -140,7 +140,7 @@ function registerCmsUploads(app, send) {
   });
   app.get(preview + '/:id', staffAccess, requirePermission('content.read'), (req, res) => sendPdf(req, res, false));
   app.get('/media/accountability/:id', (req, res) => sendPdf(req, res, true));
-  app.post(preview + '/:key', ...access, json({ limit: '14mb' }), checkCsrf, jsonWrite(async req => {
+  app.post(['/admin/crm/documents/:key', preview + '/:key'], ...access, json({ limit: '14mb' }), checkCsrf, jsonWrite(async req => {
     const { key } = req.params;
     const result = await cms.saveAccountabilityPdf(key, req.body, pdfBytes(req.body.file), req.staffId);
     return `/admin/content/accountability/${key}?saved=1&version=${result.version}`;
@@ -157,4 +157,4 @@ async function sendPdf(req, res, published) {
     .attachment('srca-document.pdf').type('application/pdf').send(row.pdf);
 }
 
-module.exports = { registerCmsUploads, assetScripts };
+module.exports = { registerCmsUploads, assetScripts, renderCrmDocuments };

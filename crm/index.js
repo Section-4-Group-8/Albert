@@ -3,13 +3,15 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { getPool } = require('../db');
 const { checkCsrf, staffAccess } = require('../project-auth');
-const { requirePermission } = require('../staff-permissions');
+const { can, requirePermission } = require('../staff-permissions');
 const { logServerError, responseError } = require('../request-errors');
 const visits = require('../admin-visit-data');
 const { projectsForCrm } = require('../university-data');
 const inquiries = require('./inquiries');
 const businesses = require('./businesses');
 const rules = require('./rules');
+const { listManagedRecords, manageRecords } = require('../staff-records');
+const { renderCrmDocuments } = require('../cms-uploads');
 
 const body = readFileSync(path.join(__dirname, '../views/crm.html'), 'utf8');
 const assets = `
@@ -18,9 +20,11 @@ const assets = `
   <script src="/inquiry-fields.js" defer></script>
   <script src="/photo-upload.js" defer></script>
   <script src="/crm-businesses.js" defer></script>
+  <script src="/cms-uploads.js" defer></script>
   <script src="/crm.js" defer></script>`;
 const pageSize = 25;
 const adminOnly = requirePermission('crm.manage');
+const management = requirePermission('records.manage');
 const regularJson = json({ limit: '28kb' });
 const profileJson = json({ limit: '1050kb' });
 
@@ -41,13 +45,26 @@ function checkApiCsrf(req, res, next) {
 }
 
 function registerCrmRoutes(app, route, send) {
-  app.get(route, staffAccess, adminOnly, (req, res) => send(req, res, body, assets));
+  app.get(route, staffAccess, management, (req, res) => send(req, res, body, assets));
   const api = Router();
-  api.use(staffAccess, adminOnly, (req, res, next) => {
+  api.use(staffAccess);
+  api.get('/me', management, (req, res) => res.json({
+    email: req.session.identity.email, csrf: req.session.csrf, fullAccess: can(req.staff, 'crm.manage'),
+  }));
+  api.get('/documents', requirePermission('content.edit'), async (req, res) => {
+    res.json({ html: await renderCrmDocuments(req) });
+  });
+  api.get('/records/:type', management, async (req, res) => {
+    sendPage(res, await listManagedRecords(req.params.type, req.query, pageSize + 1, pageOffset(req.query.page)));
+  });
+  api.post('/records/:type', management, regularJson, checkApiCsrf, async (req, res) => {
+    await manageRecords(req.params.type, req.body, req.staffId);
+    res.sendStatus(204);
+  });
+  api.use(adminOnly, (req, res, next) => {
     const writesProfile = /^(POST|PATCH)$/.test(req.method) && /^\/(?:businesses|projects)(?:\/\d+)?\/?$/i.test(req.path);
     return (writesProfile ? profileJson : regularJson)(req, res, next);
   }, checkApiCsrf);
-  api.get('/me', (req, res) => res.json({ email: req.session.identity.email, csrf: req.session.csrf }));
   api.get('/options', async (_req, res) => {
     const pool = getPool();
     const [staff, ranges] = await Promise.all([

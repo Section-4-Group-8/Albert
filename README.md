@@ -37,18 +37,17 @@ See [CRM setup](CRM-setup.md) for the protected CRM tab and optional email deliv
 
 ## Staff record and upload management
 
-Admins and editors can open **Manage records** in the staff portal. Open an active
-record to archive it, or choose **Archived and merged** to restore an archived record.
-To merge duplicates, open the duplicate and select the active record to keep. The
-selected record keeps its primary details, and the duplicate remains available in
-its history. Business and project merges transfer visits, CRM photos, and linked
-university opportunities. Visit merges keep the chosen visit in active totals and
-preserve the other visit's revisions, photos, and consent history.
+In the CRM, use **Manage records** on the Inquiries, Businesses, Projects, or
+Field visits tab. Select two rows and choose **Merge selected**, then choose the
+record to keep. **Delete selected** archives the checked records. Switch to
+**Archived and merged** to restore archived records or view merge history. Editors
+can use these record tools and the Documents tab. Full CRM editing and exports
+remain administrator-only.
 
-In **Website content → Manage uploads**, admins and editors can replace or withdraw
-a CRM photo across its business and project attachments. Annual reports and governance
-PDFs are saved in an Accountability draft. Review and publish the relevant section
-to make the new document public.
+In **CRM → Documents**, admins and editors can upload or replace annual reports and
+governance PDFs. The upload is saved in an Accountability draft. Review and publish
+the relevant section to make the document public. In **Website content → Manage CRM
+photos**, admins and editors can replace or withdraw a photo across its attachments.
 
 ## University projects
 
