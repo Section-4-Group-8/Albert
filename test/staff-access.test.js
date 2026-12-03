@@ -62,9 +62,9 @@ Object.assign(visits, {
   },
   async visitOptions() { calls.push(['options']); return { initiatives: [], sites: [], pillars: [] }; },
   async visitTotals() {
-    return { inquiries: 7n, field_visits: 6n, breakdowns: {
+    return { inquiries: 7n, visits: 6n, breakdowns: {
       inquiries: { type: [{ bucket: 'donor', count: '7' }], month: [] },
-      field_visits: { type: [{ bucket: 'visit', count: '6' }], month: [], status: [{ bucket: 'pending', count: '6' }] },
+      visits: { type: [{ bucket: 'visit', count: '6' }], month: [], status: [{ bucket: 'pending', count: '6' }] },
     } };
   },
   async saveVisit(_body, staffId) { calls.push(['create', staffId]); return visitId; },

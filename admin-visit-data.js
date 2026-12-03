@@ -79,7 +79,7 @@ async function visitTotals() {
     ) breakdown(dimension, bucket)
     GROUP BY dimension, bucket
     UNION ALL
-    SELECT 'field_visits' AS metric, dimension, bucket, count(*) AS count
+    SELECT 'visits' AS metric, dimension, bucket, count(*) AS count
     ${visitRevision}
     CROSS JOIN LATERAL (VALUES
       ('type', f.entry_type),
@@ -87,14 +87,13 @@ async function visitTotals() {
       ('status', coalesce(review.decision, 'pending'))
     ) breakdown(dimension, bucket)
     WHERE f.entry_type IN ${recordedTypes}
-      AND COALESCE(to_jsonb(f)->>'recorder_role_at_visit', recorder.role) = 'field_staff'
     GROUP BY dimension, bucket
   `);
 
   const totals = {
     inquiries: 0n,
-    field_visits: 0n,
-    breakdowns: { inquiries: { type: [], month: [] }, field_visits: { type: [], month: [], status: [] } },
+    visits: 0n,
+    breakdowns: { inquiries: { type: [], month: [] }, visits: { type: [], month: [], status: [] } },
   };
   for (const { metric, dimension, bucket, count } of rows) {
     totals.breakdowns[metric][dimension].push({ bucket, count });

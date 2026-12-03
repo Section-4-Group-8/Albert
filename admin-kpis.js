@@ -52,9 +52,9 @@ function card(id, title, total, views) {
   </details>`;
 }
 
-function renderKpis({ inquiries, field_visits, breakdowns }) {
+function renderKpis({ inquiries, visits, breakdowns }) {
   const inquiryViews = breakdowns.inquiries;
-  const visitViews = breakdowns.field_visits;
+  const visitViews = breakdowns.visits;
   return `<p>All-time totals</p><div class="staff-grid staff-kpi-grid">
     ${card('inquiries', 'Inquiry form submissions', inquiries, [
       ['type', 'Inquiries by type', categories(inquiryViews.type, {
@@ -63,7 +63,7 @@ function renderKpis({ inquiries, field_visits, breakdowns }) {
       })],
       ['month', 'Inquiries over time', recentMonths(inquiryViews.month), 'Submissions by month for the last 12 calendar months, including this month.'],
     ])}
-    ${card('visits', 'Visits logged by field staff', field_visits, [
+    ${card('visits', 'Visits logged', visits, [
       ['type', 'Visits by entry type', categories(visitViews.type, {
         visit: 'Project visit', people_served: 'People served', business_metrics: 'Business metrics',
       })],
