@@ -9,6 +9,7 @@ const invitations = require('./staff-invitations');
 const { logServerError, responseError } = require('./request-errors');
 const { registerCrmRoutes } = require('./crm');
 const { renderKpis } = require('./admin-kpis');
+const { getPool } = require('./db');
 
 const portal = '/admin';
 const visitList = portal + '/visits';
@@ -16,6 +17,7 @@ const newVisit = visitList + '/new';
 const kpis = portal + '/kpis';
 const crm = portal + '/crm';
 const invite = portal + '/staff/invite';
+const auditLog = portal + '/audit-log';
 const canReview = staff => can(staff, 'visits.review');
 const canCreate = staff => can(staff, 'visits.create');
 const ownOnly = visitRecorder;
@@ -36,6 +38,7 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     ...(can(staff, 'crm.manage') ? [[crm, 'CRM']] : []),
     ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
     ...(can(staff, 'staff.manage') ? [[invite, 'Invite user']] : []),
+    ...(can(staff, 'audit.read') ? [[auditLog, 'Audit log']] : []),
   ] : [];
   const navigation = tabs.length ? `<nav class="staff-tabs" aria-label="Staff navigation">
     <ul class="container nav-list">${tabs.map(([url, label]) => `<li><a href="${url}"${url === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul>
@@ -296,6 +299,30 @@ function registerAdminRoutes(app, layout) {
   app.get(portal + '/inquiries', (_req, res) => res.redirect(portal));
   app.get(invite, staffAccess, requirePermission('staff.manage'), (req, res) =>
     send(req, res, 'Invite user', invitationForm(req), invite));
+  app.get(auditLog, staffAccess, requirePermission('audit.read'), async (req, res) => {
+    const { rows } = await getPool().query(`
+      SELECT e.event_id, e.occurred_at, e.action, e.resource_type, e.resource_key,
+        e.change_detail, s.email_display AS actor
+      FROM public.audit_event e
+      JOIN public.staff_user s ON s.staff_id = e.actor_id
+      ORDER BY e.occurred_at DESC, e.event_id DESC
+      LIMIT 200
+    `);
+    const rowsHtml = rows.map(event => `<tr>
+      <td><time datetime="${h(event.occurred_at.toISOString())}">${h(new Intl.DateTimeFormat('en-SB', {
+        dateStyle: 'medium', timeStyle: 'short', timeZone: 'Pacific/Guadalcanal',
+      }).format(event.occurred_at))}</time></td>
+      <td>${h(event.actor)}</td><td>${h(event.action)}</td>
+      <td>${h(event.resource_type)} · ${h(event.resource_key)}</td>
+      <td>${event.change_detail ? `<code>${h(JSON.stringify(event.change_detail))}</code>` : '—'}</td>
+    </tr>`).join('');
+    const body = rows.length ? `<p>Showing the 200 most recent staff actions. Audit entries avoid copying inquiry messages, note text, or photo data.</p>
+      <div class="staff-table" tabindex="0" role="region" aria-label="Recent audit events"><table>
+      <thead><tr><th scope="col">Time (Solomon Islands)</th><th scope="col">Staff member</th>
+      <th scope="col">Action</th><th scope="col">Record</th><th scope="col">Change details</th></tr></thead>
+      <tbody>${rowsHtml}</tbody></table></div>` : '<p>No audit events have been recorded yet.</p>';
+    send(req, res, 'Audit log', body, auditLog);
+  });
   app.post(invite, staffAccess, requirePermission('staff.manage'), checkCsrf, async (req, res) => {
     try {
       const result = await invitations.inviteStaff(req.body, req.staff.staff_id);

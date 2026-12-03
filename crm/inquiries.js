@@ -1,5 +1,6 @@
 const rules = require('./rules');
 const { findOrCreateContact } = require('../site-data');
+const { recordAudit } = require('../audit-log');
 
 async function selectOwner(client, owner) {
   if (owner == null || owner === '') return null;
@@ -26,7 +27,7 @@ async function queueOwner(client, inquiryId, owner) {
   );
 }
 
-async function create(pool, data, ownerId) {
+async function create(pool, data, ownerId, actor) {
   return rules.transaction(pool, async client => {
     const contactId = await findOrCreateContact(client, data);
     await lockContactRecord(client, contactId);
@@ -58,6 +59,8 @@ async function create(pool, data, ownerId) {
     await saveSelections(client, inquiryId, data);
     const defaultOwner = chosenOwner || await selectExistingOwner(client, recordId);
     await queueOwner(client, inquiryId, defaultOwner);
+    await recordAudit(client, actor.staff_id, 'crm_inquiry_created', 'inquiry', inquiryId,
+      { inquiry_type: data.type, status: 'new', assigned: Boolean(defaultOwner) });
     return inquiryId;
   });
 }
@@ -184,7 +187,7 @@ async function detail(pool, inquiryId) {
 
 async function lockInquiry(client, inquiryId) {
   const { rows } = await client.query(
-    `SELECT i.crm_record_id, i.contact_id, r.owner_id, i.giving_range_code, c.email_display AS email
+    `SELECT i.crm_record_id, i.contact_id, r.owner_id, r.status, i.giving_range_code, c.email_display AS email
      FROM public.inquiry i JOIN public.crm_record r USING(crm_record_id) JOIN public.contact c USING(contact_id)
      WHERE i.inquiry_id=$1 AND i.crm_archived_at IS NULL FOR UPDATE OF i,r`, [inquiryId]
   );
@@ -231,10 +234,15 @@ async function update(pool, inquiryId, body, actor) {
         [inquiryId, actor.staff_id]
       );
     }
+    await recordAudit(client, actor.staff_id, 'crm_inquiry_updated', 'inquiry', inquiryId, {
+      status: { before: original.status, after: status },
+      owner_id: { before: original.owner_id, after: ownerId },
+      response_recorded: body.responded === true,
+    });
   });
 }
 
-async function archive(pool, inquiryId) {
+async function archive(pool, inquiryId, actor) {
   return rules.transaction(pool, async client => {
     await lockInquiry(client, inquiryId);
     await client.query('UPDATE public.inquiry SET crm_archived_at=now() WHERE inquiry_id=$1', [inquiryId]);
@@ -242,6 +250,7 @@ async function archive(pool, inquiryId) {
       'UPDATE public.crm_email_outbox SET cancelled_at=now() WHERE inquiry_id=$1 AND receipt_text IS NULL AND sent_at IS NULL AND cancelled_at IS NULL',
       [inquiryId]
     );
+    await recordAudit(client, actor.staff_id, 'crm_inquiry_archived', 'inquiry', inquiryId);
   });
 }
 
@@ -252,16 +261,19 @@ async function changeNote(pool, inquiryId, noteId, method, body, actor) {
     if (method === 'POST') {
       await client.query('INSERT INTO public.crm_note (crm_record_id,author_id,body) VALUES ($1,$2,$3)',
         [record.crm_record_id, actor.staff_id, message]);
+      await recordAudit(client, actor.staff_id, 'crm_note_added', 'inquiry', inquiryId);
       return;
     }
     const mutation = method === 'DELETE'
       ? ['DELETE FROM public.crm_note WHERE note_id=$1 AND crm_record_id=$2', [noteId, record.crm_record_id]]
       : ['UPDATE public.crm_note SET body=$3 WHERE note_id=$1 AND crm_record_id=$2', [noteId, record.crm_record_id, message]];
     if (!(await client.query(...mutation)).rowCount) rules.fail(404, 'Note not found.');
+    await recordAudit(client, actor.staff_id, method === 'DELETE' ? 'crm_note_deleted' : 'crm_note_updated',
+      'crm_note', noteId, { inquiry_id: inquiryId });
   });
 }
 
-async function changeContact(pool, inquiryId, contactId, method, body) {
+async function changeContact(pool, inquiryId, contactId, method, body, actor) {
   return rules.transaction(pool, async client => {
     const record = await lockInquiry(client, inquiryId);
     if (method === 'POST') {
@@ -269,8 +281,10 @@ async function changeContact(pool, inquiryId, contactId, method, body) {
         email: rules.email(body.email), name: rules.text(body.name, 'Name', 120, true),
         phone: rules.text(body.phone, 'Phone', 40),
       });
-      await client.query('INSERT INTO public.crm_contact VALUES ($1,$2,$3) ON CONFLICT DO NOTHING',
+      const added = await client.query('INSERT INTO public.crm_contact VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING contact_id',
         [record.crm_record_id, newId, rules.text(body.organizationRole, 'Organization role', 100)]);
+      if (added.rowCount) await recordAudit(client, actor.staff_id, 'crm_contact_added', 'crm_contact', newId,
+        { inquiry_id: inquiryId });
       return;
     }
     const { rowCount } = await client.query(
@@ -282,12 +296,16 @@ async function changeContact(pool, inquiryId, contactId, method, body) {
     if (method === 'DELETE') {
       await client.query('DELETE FROM public.crm_contact WHERE crm_record_id=$1 AND contact_id=$2',
         [record.crm_record_id, contactId]);
+      await recordAudit(client, actor.staff_id, 'crm_contact_removed', 'crm_contact', contactId,
+        { inquiry_id: inquiryId });
       return;
     }
     await client.query('UPDATE public.crm_contact SET organization_role=$3 WHERE crm_record_id=$1 AND contact_id=$2',
       [record.crm_record_id, contactId, rules.text(body.organizationRole, 'Organization role', 100)]);
     await client.query('UPDATE public.contact SET name=$2,phone=$3 WHERE contact_id=$1',
       [contactId, rules.text(body.name, 'Name', 120, true), rules.text(body.phone, 'Phone', 40)]);
+    await recordAudit(client, actor.staff_id, 'crm_contact_updated', 'crm_contact', contactId,
+      { inquiry_id: inquiryId });
   });
 }
 
