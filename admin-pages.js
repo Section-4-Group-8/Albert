@@ -305,20 +305,46 @@ function usersPage(req, accounts) {
   const controls = account => {
     const self = account.staff_id === req.staffId;
     const endpoint = `${users}/${h(account.staff_id)}`;
-    const form = (action, fields, label) => `<form method="post" action="${endpoint}" class="staff-stack">
-      ${csrf(req)}<input type="hidden" name="action" value="${action}">${fields}
-      <div><button class="button" type="submit">${label}</button></div></form>`;
-    const confirm = label => `<label><input type="checkbox" name="confirm" value="1" required> ${label}</label>`;
-    const roleForm = !self && account.active ? form('role', `<label>Role for ${h(account.email_display)}
-      <select name="role">${Object.entries(invitations.roles).map(([key, label]) =>
-        `<option value="${key}"${key === account.role ? ' selected' : ''}>${label}</option>`).join('')}</select></label>`, 'Save role') : '';
-    const recover = account.active ? `<details><summary>Password recovery</summary>
-      ${form('recover', confirm('Send a temporary password and sign this user out'), 'Send recovery email')}</details>` : '';
-    const remove = self ? '' : `<details><summary>${account.active ? 'Delete user' : 'Retry Cognito removal'}</summary>
-      ${form('delete', confirm('Remove access to SRCA'), account.active ? 'Delete user' : 'Retry Cognito removal')}</details>`;
-    return roleForm + recover + remove;
+    const actions = [];
+    const dialogs = [];
+    const addAction = (action, label, submitLabel, fields, warning = '') => {
+      const id = `user-${h(account.staff_id)}-${action}`;
+      actions.push(`<button type="button" class="button staff-user-secondary" data-user-action="${id}"
+        aria-haspopup="dialog" aria-label="${label} for ${h(account.email_display)}">${label}</button>`);
+      dialogs.push(`<dialog class="staff-user-dialog" id="${id}" aria-labelledby="${id}-title" aria-describedby="${id}-description">
+        <form method="post" action="${endpoint}" class="staff-stack">
+          <h2 id="${id}-title">${label}</h2>
+          <p id="${id}-description">${h(account.email_display)}</p>
+          ${csrf(req)}<input type="hidden" name="action" value="${action}">
+          ${warning ? `<p class="staff-notice staff-user-warning">${warning}</p>` : ''}
+          ${fields}
+          <div class="staff-actions">
+            <button type="button" class="button staff-user-secondary" data-user-cancel${warning ? ' autofocus' : ''}>Cancel</button>
+            <button type="submit" class="button${action === 'delete' ? ' staff-user-danger' : ''}">${submitLabel}</button>
+          </div>
+        </form>
+      </dialog>`);
+    };
+    const confirm = label => `<label class="staff-check"><input type="checkbox" name="confirm" value="1" required> ${label}</label>`;
+    if (!self && account.active) {
+      addAction('role', 'Change role', 'Save role', `<label class="staff-field">New role
+        <select name="role" required autofocus>${Object.entries(invitations.roles).map(([key, label]) =>
+          `<option value="${key}"${key === account.role ? ' selected' : ''}>${label}</option>`).join('')}</select></label>`);
+    }
+    if (account.active) {
+      addAction('recover', 'Password recovery', 'Send recovery email',
+        confirm('I want to reset this user’s password.'),
+        'This signs the user out and replaces their current password. They’ll receive a temporary password by email and must change it at their next sign-in.');
+    }
+    if (!self) {
+      const label = account.active ? 'Delete user' : 'Retry Cognito removal';
+      addAction('delete', label, label, confirm('I want to remove this user’s access.'),
+        'This removes the user’s access to SRCA and disables their sign-in. Their visits and audit history stay on record.');
+    }
+    return `<div class="staff-user-actions">${actions.join('')}</div>${dialogs.join('')}`;
   };
   return `<div class="staff-actions"><a class="button" href="${invite}">Invite user</a></div>
+    <noscript><p>Enable JavaScript to manage existing user accounts.</p></noscript>
     ${notice ? `<p class="staff-notice" role="status">${h(notice)}</p>` : ''}
     <div class="staff-table" tabindex="0" role="region" aria-label="Staff users"><table>
       <thead><tr><th scope="col">Email</th><th scope="col">Role</th><th scope="col">Created</th>
@@ -377,7 +403,8 @@ function registerAdminRoutes(app, layout) {
   app.get(portal + '/inquiries', (_req, res) => res.redirect(portal));
   const manageUsers = requirePermission('staff.manage');
   app.get(users, staffAccess, manageUsers, async (req, res) =>
-    send(req, res, 'Users', usersPage(req, await listUsers()), users));
+    res.send(staffPage(layout, req, 'Users', usersPage(req, await listUsers()), users,
+      '<script src="/staff-users.js" defer></script>')));
   app.get(legacyInvite, staffAccess, manageUsers, (_req, res) => res.redirect(invite));
   app.get(invite, staffAccess, manageUsers, (req, res) =>
     send(req, res, 'Invite user', invitationForm(req), users));

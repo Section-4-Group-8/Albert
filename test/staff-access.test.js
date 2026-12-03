@@ -445,8 +445,22 @@ test('Users lists roles and dates, and recovery cutoffs invalidate old staff ses
   assert.match(markup, /editor@example\.test/);
   assert.match(markup, /datetime="2026-02-10T00:00:00.000Z"/);
   assert.match(markup, /href="\/admin\/users\/invite"/);
-  assert.match(markup, /Send recovery email/);
-  assert.match(markup, /Delete user/);
+  const actionGroups = markup.match(/<div class="staff-user-actions">[\s\S]*?<\/div>/g);
+  const editorActions = actionGroups.find(group => group.includes('data-user-action="user-2-role"'));
+  for (const action of ['role', 'recover', 'delete']) {
+    assert.match(editorActions, new RegExp('data-user-action="user-2-' + action + '"'));
+    const dialog = markup.match(new RegExp('<dialog[^>]*id="user-2-' + action + '"[\\s\\S]*?</dialog>'))?.[0];
+    assert.match(dialog, /method="post" action="\/admin\/users\/2"/);
+    assert.match(dialog, /data-user-cancel/);
+    if (action === 'role') assert.match(dialog, /<select name="role" required/);
+    else {
+      assert.match(dialog, /staff-user-warning/);
+      assert.match(dialog, /name="confirm" value="1" required/);
+      assert.match(dialog, /data-user-cancel autofocus/);
+      assert.equal((await request('/admin/users/2', admin, 'POST', { csrf: 'test-csrf', action })).status, 400);
+    }
+  }
+  assert.doesNotMatch(markup, /data-user-action="user-1-(?:role|delete)"/);
   assert.equal((await request('/admin/users', actor('editor'))).status, 403);
   assert.equal((await request('/admin/users/2', actor('editor'), 'POST', { csrf: 'test-csrf', action: 'recover', confirm: '1' })).status, 403);
   assert.equal((await request('/admin/users/2', admin, 'POST', { csrf: 'invalid', action: 'delete', confirm: '1' })).status, 403);

@@ -78,6 +78,16 @@
 .staff-table table { width: 100%; border-collapse: collapse; }
 .staff-table th, .staff-table td { padding: 12px; text-align: left; border-bottom: 1px solid #a9b6be; }
 .staff-table th { background: var(--sand); }
+.staff-user-actions { display: flex; align-items: center; gap: 8px; }
+.staff-user-actions button { white-space: nowrap; }
+.staff-page button.button.staff-user-secondary { background: var(--white); color: var(--ocean); border-color: var(--ocean); }
+.staff-page button.button.staff-user-secondary:hover { background: var(--sand); }
+.staff-page button.button.staff-user-danger { background: #a0322c; }
+.staff-page button.button.staff-user-danger:hover { background: #78221e; }
+.staff-user-dialog { width: min(32rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); padding: clamp(16px, 4vw, 24px); color: var(--ink); background: var(--white); border: 1px solid #a9b6be; border-radius: var(--radius); overflow-wrap: anywhere; }
+.staff-user-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.staff-user-warning { color: #78221e; background: #fff0ec; border-color: #a0322c; }
+.staff-user-dialog .staff-check input { flex: 0 0 auto; }
 .staff-sort-button {
   display: inline-flex;
   align-items: center;
