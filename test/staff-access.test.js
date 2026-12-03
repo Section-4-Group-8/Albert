@@ -130,6 +130,7 @@ Object.assign(triage, {
   async read() { calls.push(['triage-read']); return { inquiry:{inquiry_id:'8',message:'Fictional inquiry'},owners:[],runs:[],enabled:false }; },
   async generate() { calls.push(['triage-generate']); },
   async review() { calls.push(['triage-review']); },
+  async applyReviewed() { calls.push(['triage-apply']); },
 });
 require('../ai-triage-pages').registerAiTriage(app, readFileSync(path.join(__dirname, '../views/layout.html'), 'utf8'));
 const replyData=require('../ai-replies');
@@ -549,6 +550,7 @@ test('AI classification uses live role checks and CSRF; unauthorized requests ne
     assert.equal((await request(path,who)).status,403);
     assert.equal((await request(path,who,'POST',{csrf:'test-csrf'})).status,403);
     assert.equal((await request(path+'/1/review',who,'POST',{csrf:'test-csrf'})).status,403);
+    assert.equal((await request(path+'/1/apply',who,'POST',{csrf:'test-csrf'})).status,403);
     assert(!calls.some(c=>c[0].startsWith('triage-')));
   }
   const who=actor('admin'); const page=await request(path,who);
@@ -556,9 +558,14 @@ test('AI classification uses live role checks and CSRF; unauthorized requests ne
   calls.length=0;
   assert.equal((await request(path,who,'POST',{csrf:'wrong'})).status,403);
   assert(!calls.some(c=>c[0]==='triage-generate'));
+  assert.equal((await request(path+'/1/apply',who,'POST',{csrf:'wrong'})).status,403);
+  assert(!calls.some(c=>c[0]==='triage-apply'));
   const csrf=sessions.get(who.sid).csrf;
   assert.equal((await request(path,who,'POST',{csrf})).status,303);
   assert(calls.some(c=>c[0]==='triage-generate'));
+  const applied=await request(path+'/1/apply',who,'POST',{csrf});
+  assert.equal(applied.status,303);assert.match(applied.headers.get('location'),/applied=1/);
+  assert(calls.some(c=>c[0]==='triage-apply'));
   accounts.get(who.sub).role='viewer';
   assert.equal((await request(path,who)).status,403);
 });

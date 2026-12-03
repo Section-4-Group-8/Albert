@@ -44,7 +44,29 @@ test('CMS-style triage rendering escapes untrusted source and provider content a
   const output=render({query:{},session:{csrf:'token'}},{inquiry:{inquiry_id:'8',message:'<script>bad</script>'},enabled:true,owners,
     runs:[{draft_id:'1',model_identifier:'test',created_at:new Date(),result:{...good,reason:'<img onerror=bad>'}}]});
   assert.doesNotMatch(output,/<script>|<img onerror/); assert.match(output,/&lt;script&gt;/);assert.match(output,/name="csrf" value="token"/);
-  assert.match(output,/No inquiry|does not apply/);assert.match(output,/name="privacy"/);
+  assert.match(output,/Approve &amp; update CRM/);assert.match(output,/name="privacy"/);
+});
+
+test('review history uses readable labels and staff names, and exposes legacy application without new AI',()=>{
+  const output=render({query:{},session:{csrf:'token'}},{inquiry:{inquiry_id:'8',message:'Fictional offer',owner_id:null,inquiry_type:'donor',pillars:['education'],status:'new'},enabled:true,owners,
+    runs:[{draft_id:'1',model_identifier:'test',created_at:new Date(),result:good,decision:'approved',override_detail:{accepted:good},reviewer_id:'1'}]});
+  assert.match(output,/Review saved · CRM not updated/);assert.match(output,/Apply reviewed choices to CRM/);
+  assert.match(output,/not-sent@example.test/);assert.match(output,/Original AI suggestion/);
+  assert.doesNotMatch(output,/<pre>|"owner":|"pillars":/);assert.match(output,/\/1\/apply/);
+});
+
+test('applied history is a receipt and does not offer another application',()=>{
+  const output=render({query:{},session:{csrf:'token'}},{inquiry:{inquiry_id:'8',message:'Fictional offer'},enabled:true,owners,
+    runs:[{draft_id:'1',model_identifier:'test',created_at:new Date(),result:good,decision:'approved',override_detail:{accepted:good},
+      application:{accepted:good,actor_id:'1',after:{status:'new'}},applied_at:new Date()}]});
+  assert.match(output,/Applied to CRM/);assert.match(output,/historical choices/);assert.doesNotMatch(output,/\/1\/apply|\/1\/review/);
+});
+
+test('conflicting suggested type preselects the current type so ownership can still be applied safely',()=>{
+  const output=render({query:{},session:{csrf:'token'}},{inquiry:{inquiry_id:'8',message:'Fictional offer',inquiry_type:'donor',giving_range_code:'100-499',pillars:['education']},enabled:true,owners,
+    runs:[{draft_id:'1',created_at:new Date(),result:{...good,type:'business'}}]});
+  assert.match(output,/<option selected value="donor">Donor/);assert.match(output,/so you can still assign an owner/);
+  assert.match(output,/AI suggested: Business/);
 });
 
 test('spam or uncategorized inquiries can have no applicable pillar',()=>{assert.deepEqual(ai.validate({...good,type:'other',pillars:[],spam:true,owner:null},owners).pillars,[]);});

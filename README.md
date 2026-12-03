@@ -239,7 +239,9 @@ Inquiries are saved to RDS for follow-up.
 
 Administrators can open an inquiry's **AI classification and staff review** link
 in CRM. It uses a staff-approved anonymized summary and records suggestions and
-human overrides without changing the original inquiry or sending email. Gemini
+human overrides. **Approve & update CRM** applies the reviewed type, pillars and
+owner together; the original message, contact details and status are preserved.
+Older reviews have a separate **Apply reviewed choices to CRM** action. Gemini
 calls are disabled until a server-side key and an approved budget are configured.
 See [classification setup, privacy, limits and evaluation](docs/ai-inquiry-classification.md).
 

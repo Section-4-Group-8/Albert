@@ -1,0 +1,54 @@
+.triage-workspace { display:grid; gap:24px; color:var(--ink); }
+.triage-workspace h2,.triage-workspace h3,.triage-workspace h4,.triage-workspace p { margin:0; }
+.triage-workspace h2 { font-size:1.55rem; }
+.triage-workspace h3 { font-size:1.15rem; }
+.triage-workspace h4 { font-size:1rem; }
+.triage-workspace .staff-heading>div { display:grid; gap:8px; }
+.triage-links { display:flex; justify-content:space-between; flex-wrap:wrap; gap:16px; }
+.triage-links a { display:inline-flex; min-height:44px; align-items:center; }
+.triage-eyebrow { font-weight:700; font-size:.8rem; letter-spacing:.06em; text-transform:uppercase; color:#34584b; }
+.triage-badge { display:inline-block; align-self:start; border-radius:20px; padding:7px 12px; background:#f4edda; color:#61461d; font-size:.8rem; font-weight:700; }
+.triage-applied { background:#e6f1e9; color:#194e38; }
+.triage-steps { display:flex; flex-wrap:wrap; padding:0; margin:0; list-style:none; border:1px solid #d5ddd8; border-radius:8px; background:#f7f8f5; }
+.triage-steps li { flex:1; padding:14px 16px; font-weight:700; font-size:.85rem; min-width:150px; }
+.triage-layout { display:grid; grid-template-columns:minmax(260px,.8fr) minmax(0,1.6fr); gap:24px; align-items:start; }
+.triage-sidebar,.triage-history { display:grid; align-content:start; align-items:start; gap:20px; min-width:0; }
+.triage-card { background:#fff; border:1px solid #c5d1cb; border-radius:12px; padding:24px; min-width:0; overflow-wrap:anywhere; }
+.triage-reference { display:grid; gap:18px; }
+.triage-reference blockquote { margin:0; padding:16px; background:#f4f6f2; border-radius:8px; white-space:pre-wrap; font-size:1rem; }
+.triage-help,.triage-workspace small,.triage-reviewer,.triage-card-heading p,.triage-provider { font-size:.82rem; color:#445d60; line-height:1.6; }
+.triage-facts { display:grid; gap:14px; margin:0; }
+.triage-facts div { display:grid; gap:3px; }
+.triage-facts dt { color:#445d60; font-size:.78rem; }
+.triage-facts dd { margin:0; font-weight:600; }
+.triage-card summary { cursor:pointer; color:#164f70; font-weight:700; padding-block:4px; }
+.triage-prepare[open] summary,.triage-workload[open] summary { margin-bottom:20px; }
+.triage-workspace .staff-check { align-items:start; font-size:.85rem; }
+.triage-workspace .staff-check input { flex:none; margin-top:3px; }
+.triage-workload p+p { margin-top:12px; }
+.triage-workload ul { padding:0; margin:18px 0 0; list-style:none; }
+.triage-workload li { padding-block:10px; border-top:1px solid #d5ddd8; font-size:.82rem; }
+.triage-workload li span { display:block; color:#445d60; }
+.triage-card-heading { display:flex; align-items:start; justify-content:space-between; gap:14px; flex-wrap:wrap; padding-bottom:18px; }
+.triage-card-heading p { margin-top:6px; }
+.triage-reason { border-left:3px solid #39785a; padding:14px 16px; background:#f1f6f1; border-radius:0 8px 8px 0; margin-bottom:20px; }
+.triage-reason strong { color:#24573f; font-size:.8rem; }
+.triage-reason p { margin-top:6px; }
+.triage-comparison-head,.triage-row { display:grid; grid-template-columns:minmax(0,.8fr) minmax(0,1.3fr); gap:24px; }
+.triage-comparison-head { font-size:.75rem; color:#445d60; font-weight:700; text-transform:uppercase; letter-spacing:.03em; }
+.triage-row { border-bottom:1px solid #dce2dd; padding:20px 0; }
+.triage-row>div:first-child { display:grid; align-content:start; gap:8px; }
+.triage-row>div:first-child p { color:#445d60; font-size:.9rem; }
+.triage-row .staff-field label,.triage-pillars legend { font-size:.9rem; font-weight:700; }
+.triage-pillars { border:0; margin:0; padding:0; min-width:0; }
+.triage-owner-note { background:#f4f6f2; border-radius:8px; padding:14px; margin-top:16px; font-size:.82rem; }
+.triage-assessments { display:grid; grid-template-columns:1fr 1fr; align-items:start; gap:20px; padding-block:20px; }
+.triage-actions { display:flex; gap:12px; flex-wrap:wrap; margin-top:20px; }
+.triage-workspace .triage-secondary { background:#fff; color:#164f70; border-color:#627889; }
+.triage-history-grid { display:grid; grid-template-columns:1fr 1fr; gap:24px; }
+.triage-history-grid>section { display:grid; align-content:start; gap:16px; padding:16px; border-radius:8px; background:#f7f8f5; }
+.triage-reviewer { display:grid; gap:8px; margin-block:18px; }
+.triage-provider { border-top:1px solid #dce2dd; padding-top:14px; margin-top:20px; }
+.triage-provider p { margin-top:8px; }
+@media(max-width:1000px) { .triage-layout { grid-template-columns:1fr; } .triage-sidebar { grid-template-columns:1fr 1fr; } .triage-workload { grid-column:1/-1; } }
+@media(max-width:640px) { .triage-sidebar,.triage-row,.triage-history-grid,.triage-assessments { grid-template-columns:1fr; } .triage-card { padding:18px; } .triage-comparison-head { display:none; } .triage-row { gap:14px; } .triage-actions { flex-direction:column; } .triage-actions button { width:100%; } .triage-steps li { min-width:100%; padding:10px 16px; } }

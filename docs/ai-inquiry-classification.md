@@ -26,16 +26,35 @@ API content may be used for product improvement; see provider terms before use.
 The provider response is validated against fixed choices. No response text is
 executed or rendered as HTML. External text is explicitly treated as untrusted
 in the prompt. Pending suggestions never change an inquiry or send anything.
-Approval saves the human's accepted classification in `ai_draft_review` and logs
-overrides; it does **not** modify original inquiry fields, assign CRM ownership,
-archive suspected spam, send email, or publish content. Administrators apply any
-chosen CRM changes through the existing CRM screen. This preserves original form
-data and avoids silently clearing university/donor-specific fields when a type
-changes. Automatic application of accepted labels is a future integration choice.
+**Approve & update CRM** saves the human’s accepted classification and applies
+its type, selected pillars and owner in the same transaction. It preserves message,
+contact details, support types, status and university/giving-range details. If a
+new type conflicts with those existing details, approval fails safely and explains
+how to resolve it in CRM; no field is silently cleared. With no selected pillar,
+the existing CRM pillars are retained to satisfy its minimum-pillar rule, while
+history records the no-pillar assessment. Program fit and spam stay review-only;
+classification does not archive, delete, close or publish anything.
+
+Owner assignment updates `crm_record.owner_id`, so all linked inquiries show the
+same owner. An actual owner change cancels obsolete pending assignment notices
+and queues the existing standard owner notification. It never sends a donor reply.
+History shows staff email labels, readable classifications, the original model
+suggestion and the actual applied choices. Application receipts include the human
+actor, before/after fields and whether existing pillars were retained.
+
+Previously approved reviews are **not applied automatically**. They show “Review
+saved · CRM not updated” and an explicit **Apply reviewed choices to CRM** action.
+This uses the existing suggestion without another Gemini call or quota reservation.
+It preserves the original review and records a separate application receipt.
+Applications use the same admin-only permission, CSRF, active-owner validation,
+source check and record locks as new approvals. A duplicate or stale application
+fails safely. No database migration or additional permission grant is required;
+existing base, CRM and triage grants are sufficient.
 
 History shows the original suggestion and the accepted result. Source hashes
 reject a generation/review if inquiry text, relevant labels, owner, or CRM status
-changed. An inquiry row lock plus a draft lock serializes concurrent review.
+changed. Inquiry/CRM row locks plus a draft lock serialize concurrent review and
+application. Rejected suggestions never change CRM fields or ownership.
 A deactivated suggested owner can be replaced with another currently eligible
 owner during review. Rejection remains available when a draft is stale.
 

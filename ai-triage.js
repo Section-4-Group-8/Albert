@@ -2,6 +2,7 @@ const { createHash } = require('node:crypto');
 const { getPool } = require('./db');
 const { transaction, httpError } = require('./site-data');
 const { types, pillars } = require('./crm/rules');
+const { queueOwner } = require('./crm/inquiries');
 
 const values = ['high', 'medium', 'low', 'unknown'];
 const MODEL = 'gemini-3.5-flash-lite';
@@ -82,10 +83,17 @@ const fingerprint = row => createHash('sha256').update(JSON.stringify(row)).dige
 async function read(id) {
   const inquiry = await source(id);
   const runs = (await getPool().query(`SELECT d.draft_id,d.model_identifier,d.created_at,c.result,c.source_hash,
-    v.decision,v.override_detail FROM public.ai_draft d JOIN public.ai_triage_context c USING(draft_id)
-    LEFT JOIN public.ai_draft_review v USING(draft_id) WHERE d.inquiry_id=$1 AND d.draft_kind='triage'
+    v.decision,v.override_detail,v.reviewer_id,v.reviewed_at,a.change_detail AS application,a.occurred_at AS applied_at
+    FROM public.ai_draft d JOIN public.ai_triage_context c USING(draft_id)
+    LEFT JOIN public.ai_draft_review v USING(draft_id)
+    LEFT JOIN LATERAL (SELECT change_detail,occurred_at FROM public.audit_event
+      WHERE action='ai.triage.applied' AND resource_type='ai_draft' AND resource_key=d.draft_id::text
+      ORDER BY event_id DESC LIMIT 1) a ON true WHERE d.inquiry_id=$1 AND d.draft_kind='triage'
     ORDER BY d.draft_id DESC LIMIT 10`, [id])).rows;
-  return { inquiry, owners: await owners(), runs, enabled: config().enabled };
+  const staffIds = [...new Set([inquiry.owner_id, ...runs.flatMap(r => [r.result.owner,
+    r.override_detail?.accepted?.owner, r.application?.accepted?.owner, r.reviewer_id, r.application?.actor_id])].filter(Boolean))];
+  const staff = (await getPool().query('SELECT staff_id,email_display,role,active FROM public.staff_user WHERE staff_id=ANY($1::bigint[])', [staffIds])).rows;
+  return { inquiry, owners: await owners(), staff, runs: runs.map(r => ({...r, stale:r.source_hash !== fingerprint(inquiry)})), enabled: config().enabled };
 }
 async function reserveAttempt(id, actor, env) {
   // Reserve a conservative maximum per call, including failed calls. Atomic and
@@ -119,28 +127,71 @@ async function generate(id, body, actor, opts = {}) {
     return draft.draft_id;
   });
 }
-async function review(id, draftId, body, actor) {
+async function applyClassification(client, id, draftId, selected, current, actor) {
+  // Type-specific form details must never be silently discarded by classification.
+  if ((selected.type !== 'university' && (current.university_name != null || current.program_name != null))
+    || (!['donor','funder'].includes(selected.type) && current.giving_range_code != null)) {
+    throw httpError(409, 'This type change conflicts with saved giving-range or university details. Update those details in CRM first, or keep the current inquiry type. Nothing was saved.');
+  }
+  let owner;
+  if (selected.owner) {
+    owner = (await client.query(`SELECT staff_id,email_normalized AS email FROM public.staff_user
+      WHERE staff_id=$1 AND active AND role IN ('admin','editor')`, [selected.owner])).rows[0];
+    if (!owner) throw httpError(400, 'Choose an active staff owner.');
+  }
+  await client.query('UPDATE public.inquiry SET inquiry_type=$2 WHERE inquiry_id=$1', [id,selected.type]);
+  // The existing CRM requires at least one pillar. A no-pillar AI assessment is
+  // kept in the review while retaining the existing CRM pillars, explicitly shown in UI.
+  const appliedPillars = selected.pillars.length ? selected.pillars : current.pillars;
+  if (selected.pillars.length) {
+    await client.query('DELETE FROM public.inquiry_pillar WHERE inquiry_id=$1', [id]);
+    await client.query('INSERT INTO public.inquiry_pillar SELECT $1,unnest($2::text[])', [id,selected.pillars]);
+  }
+  const ownerChanged = String(current.owner_id ?? '') !== String(selected.owner ?? '');
+  await client.query('UPDATE public.crm_record SET owner_id=$2 WHERE crm_record_id=$1', [current.crm_record_id,selected.owner]);
+  if (ownerChanged) {
+    await client.query(`UPDATE public.crm_email_outbox SET cancelled_at=now() WHERE kind='owner_notification'
+      AND sent_at IS NULL AND cancelled_at IS NULL AND inquiry_id IN
+      (SELECT inquiry_id FROM public.inquiry WHERE crm_record_id=$1)`, [current.crm_record_id]);
+    await queueOwner(client,id,owner);
+  }
+  const before = {type:current.inquiry_type,pillars:current.pillars,owner:current.owner_id,status:current.status};
+  const after = {type:selected.type,pillars:appliedPillars,owner:selected.owner,status:current.status};
+  const application = {actor_id:actor,accepted:selected,before,after,pillars_retained:!selected.pillars.length};
+  await client.query(`INSERT INTO public.audit_event(actor_id,action,resource_type,resource_key,change_detail)
+    VALUES($1,'ai.triage.applied','ai_draft',$2,$3)`, [actor,draftId,application]);
+  return application;
+}
+async function review(id, draftId, body, actor, applyExisting = false) {
   return transaction(async client => {
     const current = await source(id, client, true);
     const { rows: [draft] } = await client.query(`SELECT c.result,c.source_hash FROM public.ai_draft d
       JOIN public.ai_triage_context c USING(draft_id) WHERE d.draft_id=$1 AND d.inquiry_id=$2 AND d.draft_kind='triage' FOR UPDATE OF d`, [draftId,id]);
     if (!draft) throw httpError(404, 'Classification not found.');
-    if ((await client.query('SELECT 1 FROM public.ai_draft_review WHERE draft_id=$1', [draftId])).rowCount) throw httpError(409, 'Classification was already reviewed.');
-    if (!['approve','reject'].includes(body.decision)) throw httpError(400, 'Choose approve or reject.');
+    const previous = (await client.query('SELECT decision FROM public.ai_draft_review WHERE draft_id=$1', [draftId])).rows[0];
+    if (applyExisting) {
+      if (!previous || !['approved','edited'].includes(previous.decision)) throw httpError(409, 'Approve this suggestion before applying it to CRM.');
+      if ((await client.query("SELECT 1 FROM public.audit_event WHERE action='ai.triage.applied' AND resource_type='ai_draft' AND resource_key=$1", [String(draftId)])).rowCount) {
+        throw httpError(409, 'These choices were already applied. Refresh to see the current CRM values.');
+      }
+    } else if (previous) throw httpError(409, 'Classification was already reviewed.');
+    if (!applyExisting && !['approve','reject'].includes(body.decision)) throw httpError(400, 'Choose approve or reject.');
     let selected = null;
-    if (body.decision === 'approve') {
+    if (applyExisting || body.decision === 'approve') {
       if (draft.source_hash !== fingerprint(current)) throw httpError(409, 'Inquiry changed. Generate a fresh suggestion before approving.');
       selected = validate({ type:body.type, pillars:[body.pillars || []].flat(), value:body.value,
         spam:body.spam === 'yes', owner:body.owner || null, reason:draft.result.reason }, await owners(client));
     }
     const changed = selected && fields.some(f => JSON.stringify(selected[f]) !== JSON.stringify(draft.result[f]));
     const decision = selected ? changed ? 'edited' : 'approved' : 'rejected';
-    await client.query(`INSERT INTO public.ai_draft_review(draft_id,reviewer_id,decision,override_detail)
-      VALUES($1,$2,$3,$4)`, [draftId, actor, decision, { suggested:draft.result, accepted:selected }]);
-    // Review records an approved classification only. It never changes inquiry
-    // fields, contact ownership, sends mail, archives spam, or publishes content.
-    await client.query(`INSERT INTO public.audit_event(actor_id,action,resource_type,resource_key,change_detail)
-      VALUES($1,$2,'ai_draft',$3,$4)`, [actor, 'ai.triage.' + decision, draftId, { decision }]);
+    if (!applyExisting) {
+      await client.query(`INSERT INTO public.ai_draft_review(draft_id,reviewer_id,decision,override_detail)
+        VALUES($1,$2,$3,$4)`, [draftId, actor, decision, { suggested:draft.result, accepted:selected }]);
+      await client.query(`INSERT INTO public.audit_event(actor_id,action,resource_type,resource_key,change_detail)
+        VALUES($1,$2,'ai_draft',$3,$4)`, [actor, 'ai.triage.' + decision, draftId, { decision }]);
+    }
+    if (selected) return applyClassification(client,id,draftId,selected,current,actor);
   });
 }
-module.exports = { MODEL, values, validate, screenedSummary, config, classify, owners, source, fingerprint, read, generate, review, reserveAttempt };
+const applyReviewed = (id,draftId,body,actor) => review(id,draftId,body,actor,true);
+module.exports = { MODEL, values, validate, screenedSummary, config, classify, owners, source, fingerprint, read, generate, review, applyReviewed, reserveAttempt };

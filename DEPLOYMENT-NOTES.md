@@ -24,9 +24,21 @@ Both are additive and safe to rerun. They create `public.ai_reply_context` and `
 - Both public inquiry forms use mail-independent IP/email limits and durable submission receipts. Concurrent retries do not duplicate inquiries or notifications. Identical new-form requests are matched for ten minutes. Different follow-up messages remain separate inquiries under the same normalized contact email.
 - Rate-limit cleanup runs independently of the mail worker.
 
-## Design example only — do not mistake this for a completed feature
+## Classification review and CRM assignment fix
 
-`docs/prototypes/ai-classification-review/index.html` is the fictional interactive UI concept Luke requested. It is not registered in the app and cannot update live data. Its proposed **Approve & update CRM** behavior has NOT been implemented. Current classification approval continues to save the AI review without applying its labels or owner to CRM. The cancelled automatic-redaction work is NOT included.
+The production classification page now uses a responsive, readable comparison of
+current CRM values and staff-reviewed choices. Approval applies type, pillars and
+owner atomically, preserving unrelated source details, status and review history.
+Existing approvals offer an explicit apply action without another AI call; they
+are never bulk-applied. Owner changes use the existing assignment-notification
+outbox. The app records fit/spam as review assessments only. Empty-pillar choices
+retain existing CRM pillars, and incompatible type changes fail without clearing
+giving-range or university data. No new migration, credential, AWS resource or
+permission grant is needed. Keep the existing CRM/triage tables and grants.
+
+`docs/prototypes/ai-classification-review/` remains the earlier fictional concept;
+the registered production page is `ai-triage-pages.js` with `public/ai-triage.css`.
+The cancelled automatic-redaction work is still excluded.
 
 ## Validation and acceptance
 

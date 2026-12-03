@@ -19,7 +19,10 @@ test('local PostgreSQL AI triage: real migrations, restricted grants, approval a
   for(const file of ['site-integration.sql','admin-visits.sql','admin-crm.sql','ai-triage.sql','seed.sql']) await setup.query(sql(file).replaceAll('TO srca_app_role','TO '+role));
   await setup.query(sql('ai-triage.sql').replaceAll('TO srca_app_role','TO '+role));
   await setup.query('GRANT USAGE ON SCHEMA public TO '+role);
-  await setup.query('GRANT SELECT ON public.inquiry,public.inquiry_pillar,public.crm_record TO '+role);
+  // The normal base application grants include these reads/inserts; retain them
+  // here because this fixture intentionally skips the base shared-role section.
+  await setup.query('GRANT SELECT ON public.inquiry,public.inquiry_pillar,public.inquiry_support,public.crm_record TO '+role);
+  await setup.query('GRANT INSERT ON public.inquiry_pillar TO '+role);
   await setup.query('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO '+role);
   await setup.query(`BEGIN;
    INSERT INTO staff_user(identity_provider_subject,email_normalized,email_display,role) VALUES
@@ -49,7 +52,11 @@ test('local PostgreSQL AI triage: real migrations, restricted grants, approval a
   });
   await t.test('unchanged approval is accurately recorded, and duplicate review is rejected',async()=>{
    await ai.review('1',first,approve,'1');assert.equal((await setup.query('SELECT decision FROM ai_draft_review')).rows[0].decision,'approved');
+   assert.equal((await setup.query('SELECT owner_id FROM crm_record')).rows[0].owner_id,'1');
+   assert.equal((await ai.read('1')).runs[0].application.after.owner,'1');
+   assert.equal(await count('crm_email_outbox'),1);
    await assert.rejects(ai.review('1',first,approve,'1'),{status:409});
+   assert.equal(await count('crm_email_outbox'),1);
   });
   await t.test('staff overrides retain original and accepted labels in review audit',async()=>{
    const id=await ai.generate('1',input,'1',{env,fetch:fake});await ai.review('1',id,{...approve,value:'medium'},'1');
@@ -97,6 +104,73 @@ test('local PostgreSQL AI triage: real migrations, restricted grants, approval a
   await t.test('database audit identifies human reviewer without recording summary or provider key',async()=>{
    const audit=(await setup.query('SELECT * FROM audit_event')).rows;assert(audit.some(x=>x.action==='ai.triage.edited'));
    assert(!JSON.stringify(audit).includes('fake-local-key'));assert(!JSON.stringify(audit).includes(input.summary));
+  });
+  // Persist fictional provider results directly for application edge cases, without
+  // consuming or bypassing the generation quota being tested above.
+  const draftForCurrent=async()=>{
+   const source=await ai.source('1');
+   const draft=(await setup.query("INSERT INTO ai_draft(inquiry_id,draft_kind,model_identifier,body) VALUES(1,'triage','fictional fixture',$1) RETURNING draft_id",[result.reason])).rows[0].draft_id;
+   await setup.query('INSERT INTO ai_triage_context VALUES($1,$2,$3)',[draft,ai.fingerprint(source),result]);
+   return draft;
+  };
+  await t.test('approval updates CRM owner, type and pillars together while preserving all unrelated source fields',async()=>{
+   await setup.query("UPDATE crm_record SET owner_id=NULL,status='contacted'");
+   await setup.query("BEGIN; INSERT INTO inquiry(contact_id,crm_record_id,inquiry_type,country_code,message,contact_consent_at,source_path) VALUES(1,1,'donor','US','A linked fictional inquiry',now(),'/get-involved'); INSERT INTO inquiry_pillar VALUES(2,'education'); INSERT INTO inquiry_support VALUES(2,'funding'); COMMIT");
+   const source=await ai.source('1'),id=await draftForCurrent();
+   const original=(await setup.query('SELECT * FROM inquiry WHERE inquiry_id=1')).rows[0];
+   const beforeMail=await count('crm_email_outbox');
+   await ai.review('1',id,{...approve,type:'business',pillars:['job_creation'],owner:'2'},'1');
+   const row=(await setup.query('SELECT * FROM inquiry WHERE inquiry_id=1')).rows[0];
+   assert.deepEqual(row,{...original,inquiry_type:'business'});
+   assert.equal((await ai.source('1')).owner_id,'2');assert.equal((await ai.source('2')).owner_id,'2');
+   assert.equal((await ai.source('1')).status,source.status);assert.deepEqual((await ai.source('1')).pillars,['job_creation']);
+   assert.deepEqual((await ai.source('2')).pillars,['education']);
+   assert.equal(await count('crm_email_outbox'),beforeMail+1);assert.equal(await count('inquiry_response'),0);
+   assert.equal((await setup.query("SELECT count(*)::int AS n FROM crm_email_outbox WHERE kind='owner_notification' AND sent_at IS NULL AND cancelled_at IS NULL")).rows[0].n,1);
+   assert.equal((await setup.query('SELECT * FROM crm_email_outbox ORDER BY email_id DESC LIMIT 1')).rows[0].sent_at,null);
+  });
+  await t.test('legacy approved suggestions can be explicitly applied once without another AI request or overwriting review history',async()=>{
+   const draft=await draftForCurrent(),attempts=await count('ai_triage_attempt');
+   await setup.query("INSERT INTO ai_draft_review(draft_id,reviewer_id,decision,override_detail) VALUES($1,1,'approved',$2)",[draft,{suggested:result,accepted:result}]);
+   const old=(await setup.query('SELECT * FROM ai_draft_review WHERE draft_id=$1',[draft])).rows[0];
+   const outcomes=await Promise.allSettled([ai.applyReviewed('1',draft,{...approve,owner:'1'},'1'),ai.applyReviewed('1',draft,{...approve,owner:'1'},'1')]);
+   assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);assert.equal(outcomes.find(x=>x.status==='rejected').reason.status,409);
+   assert.equal((await ai.source('1')).owner_id,'1');assert.equal(await count('ai_triage_attempt'),attempts);
+   assert.deepEqual((await setup.query('SELECT * FROM ai_draft_review WHERE draft_id=$1',[draft])).rows[0],old);
+   assert.equal((await ai.read('1')).runs.find(r=>r.draft_id===draft).application.after.owner,'1');
+  });
+  await t.test('rejection never assigns ownership or updates fields',async()=>{
+   const draft=await draftForCurrent(),before=await ai.source('1'),mails=await count('crm_email_outbox');
+   await ai.review('1',draft,{decision:'reject'},'1');
+   assert.deepEqual(await ai.source('1'),before);assert.equal(await count('crm_email_outbox'),mails);
+   await assert.rejects(ai.applyReviewed('1',draft,approve,'1'),{status:409});
+  });
+  await t.test('a stale legacy approval cannot overwrite a new CRM owner',async()=>{
+   const draft=await draftForCurrent();await setup.query("INSERT INTO ai_draft_review(draft_id,reviewer_id,decision,override_detail) VALUES($1,1,'approved',$2)",[draft,{accepted:result}]);
+   await setup.query('UPDATE crm_record SET owner_id=2 WHERE crm_record_id=1');
+   await assert.rejects(ai.applyReviewed('1',draft,approve,'1'),{status:409});
+   assert.equal((await ai.source('1')).owner_id,'2');
+  });
+  await t.test('incompatible type changes protect saved university details and roll back review',async()=>{
+   await setup.query("UPDATE inquiry SET inquiry_type='university',university_name='Fictional University',program_name='Engineering' WHERE inquiry_id=1");
+   const draft=await draftForCurrent(),before=await ai.source('1'),reviews=await count('ai_draft_review');
+   await assert.rejects(ai.review('1',draft,{...approve,type:'business'},'1'),{status:409});
+   assert.deepEqual(await ai.source('1'),before);assert.equal(await count('ai_draft_review'),reviews);
+   await setup.query('UPDATE inquiry SET university_name=NULL,program_name=NULL WHERE inquiry_id=1');
+  });
+  await t.test('an inactive owner is rejected before any review, ownership or notification is committed',async()=>{
+   const draft=await draftForCurrent(),before=await ai.source('1'),reviews=await count('ai_draft_review'),mail=await count('crm_email_outbox');
+   await setup.query('UPDATE staff_user SET active=false WHERE staff_id=2');
+   try { await assert.rejects(ai.review('1',draft,{...approve,owner:'2'},'1'),{status:400}); }
+   finally { await setup.query('UPDATE staff_user SET active=true WHERE staff_id=2'); }
+   assert.deepEqual(await ai.source('1'),before);assert.equal(await count('ai_draft_review'),reviews);assert.equal(await count('crm_email_outbox'),mail);
+  });
+  await t.test('notification failure rolls back review, application receipt and all CRM edits',async()=>{
+   const draft=await draftForCurrent(),before=await ai.source('1'),reviews=await count('ai_draft_review'),audit=await count('audit_event');
+   await setup.query('REVOKE INSERT ON public.crm_email_outbox FROM '+role);
+   try { await assert.rejects(ai.review('1',draft,{...approve,owner:'1',pillars:['basic_human_needs']},'1'),{code:'42501'}); }
+   finally { await setup.query('GRANT INSERT ON public.crm_email_outbox TO '+role); }
+   assert.deepEqual(await ai.source('1'),before);assert.equal(await count('ai_draft_review'),reviews);assert.equal(await count('audit_event'),audit);
   });
  }finally{
   if(pool)await pool.end();if(setup)await setup.end();
