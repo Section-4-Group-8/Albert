@@ -41,7 +41,9 @@
 
   async function api(route, options = {}) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeoutMs = 20000;
+    const photoPart = route.match(/^photos\/[^/]+\/(\d+)$/)?.[1];
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await root.fetch('/field/api/' + route, {
         cache:'no-store', redirect:'manual', ...options, signal:controller.signal,
@@ -51,12 +53,19 @@
       }
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw Object.assign(new Error(body.error || 'Sync interrupted. The entry is saved on this phone.'),{ status:response.status });
+        const message = body.error || `SRCA returned HTTP ${response.status}.`;
+        const detail = photoPart === undefined
+          ? message
+          : `Photo upload part ${Number(photoPart) + 1} failed: ${message}`;
+        throw Object.assign(new Error(`${detail} The entry is still saved on this phone. Tap Sync now to retry; if it happens again, share this message with your administrator.`),{ status:response.status });
       }
       return response.status === 204 ? null : await response.json();
     } catch (error) {
       if (error.name === 'AbortError') {
-        throw Object.assign(new Error('SRCA did not respond in time. The entry is still saved on this phone; try syncing again.'),{ status:503 });
+        const message = photoPart === undefined
+          ? 'SRCA did not respond in time.'
+          : `Uploading photo part ${Number(photoPart) + 1} timed out after ${timeoutMs / 1000} seconds.`;
+        throw Object.assign(new Error(`${message} The entry is still saved on this phone. Tap Sync now to retry; if it happens again, share this message with your administrator.`),{ status:503 });
       }
       if (error.status) throw error;
       throw Object.assign(new Error('Could not reach SRCA. The entry is still saved on this phone; try syncing again.'),{ status:503 });

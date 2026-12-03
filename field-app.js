@@ -57,15 +57,44 @@ function registerFieldApp(app, { readView, layout }) {
     body: { csrf: req.get('X-SRCA-CSRF') },
     session: req.session,
   }, res, next);
+  const photoChunkDiagnostics = (req, res, next) => {
+    const startedAt = Date.now();
+    let recorded = false;
+    const record = outcome => {
+      if (recorded) return;
+      recorded = true;
+      console.info('Field photo chunk request:', JSON.stringify({
+        outcome,
+        photoId: req.params.id,
+        part: req.params.part,
+        contentLength: Number(req.get('content-length')) || null,
+        status: res.statusCode,
+        durationMs: Date.now() - startedAt,
+      }));
+    };
+    req.once('aborted', () => record('request_aborted'));
+    res.once('finish', () => record('response_complete'));
+    res.once('close', () => {
+      if (!res.writableEnded) record('response_closed_before_finish');
+    });
+    next();
+  };
   app.get(fieldAppUrl + 'api/session', fieldAccess, canRecord, (req, res) => {
     res.json({ owner: String(req.staff.staff_id), csrf: req.session.csrf });
   });
   app.get(fieldAppUrl + 'api/bootstrap', fieldAccess, canRecord, async (req, res) => {
     res.json(await offline.bootstrap(req.staff.staff_id));
   });
-  app.put(fieldAppUrl + 'api/photos/:id/:part', fieldPostOrigin, fieldAccess, canRecord, csrfHeader, raw,
+  app.put(fieldAppUrl + 'api/photos/:id/:part', photoChunkDiagnostics, fieldPostOrigin, fieldAccess, canRecord, csrfHeader, raw,
     async (req, res) => {
+      const startedAt = Date.now();
       await offline.uploadPart(req.staff.staff_id, req.params.id, req.params.part, req.body);
+      console.info('Field photo chunk staged:', JSON.stringify({
+        photoId: req.params.id,
+        part: req.params.part,
+        bytes: Buffer.isBuffer(req.body) ? req.body.length : null,
+        stagingMs: Date.now() - startedAt,
+      }));
       res.sendStatus(204);
     });
   app.post(fieldAppUrl + 'api/entries', fieldPostOrigin, fieldAccess, canRecord, csrfHeader, json, async (req, res) => {
@@ -79,6 +108,15 @@ function registerFieldApp(app, { readView, layout }) {
     if (res.headersSent) return next(error);
     const { status, message } = responseError(error);
     if (status >= 500) logServerError(error, 'Field request failed:');
+    if (req.method === 'PUT' && /^\/api\/photos\/[^/]+\/[^/]+$/.test(req.path) && status < 500) {
+      console.warn('Field photo chunk rejected:', JSON.stringify({
+        status,
+        part: req.params.part,
+        contentLength: Number(req.get('content-length')) || null,
+        contentType: req.get('content-type') || null,
+        reason: message,
+      }));
+    }
     if (req.path.startsWith('/api/')) return res.status(status).json({ error: message });
     return fieldPage(res.status(status), {
       heading: 'SRCA Field',
