@@ -61,7 +61,12 @@ Object.assign(visits, {
     return Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
   },
   async visitOptions() { calls.push(['options']); return { initiatives: [], sites: [], pillars: [] }; },
-  async visitTotals() { return { inquiries: '7', field_visits: '6' }; },
+  async visitTotals() {
+    return { inquiries: 7n, field_visits: 6n, breakdowns: {
+      inquiries: { type: [{ bucket: 'donor', count: '7' }], month: [] },
+      field_visits: { type: [{ bucket: 'visit', count: '6' }], month: [], status: [{ bucket: 'pending', count: '6' }] },
+    } };
+  },
   async saveVisit(_body, staffId) { calls.push(['create', staffId]); return visitId; },
   async reviewVisit(_id, _body, staffId) { calls.push(['review', staffId]); },
   async withdrawPhoto(_id, _photo, staffId) { calls.push(['withdraw', staffId]); },
@@ -231,7 +236,14 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
     } else {
       assert.doesNotMatch(html, /Test contact/);
     }
-    assert.equal((await request('/admin/kpis', who)).status, role === 'field_staff' ? 403 : 200);
+    const kpis = await request('/admin/kpis', who);
+    assert.equal(kpis.status, role === 'field_staff' ? 403 : 200);
+    if (kpis.ok) {
+      const charts = await kpis.text();
+      assert.match(charts, /data-kpi-chart="inquiries-month"/);
+      assert.match(charts, /data-kpi-chart="visits-status"/);
+      assert.match(charts, /Donor — 7 of 7 \(100%\)/);
+    }
     assert.equal(html.includes('href="/admin/crm"'), role === 'admin');
     const crm = await request('/admin/crm', who);
     assert.equal(crm.status, role === 'admin' ? 200 : 403);

@@ -8,6 +8,7 @@ const { can, requirePermission, visitRecorder } = require('./staff-permissions')
 const invitations = require('./staff-invitations');
 const { logServerError, responseError } = require('./request-errors');
 const { registerCrmRoutes } = require('./crm');
+const { renderKpis } = require('./admin-kpis');
 
 const portal = '/admin';
 const visitList = portal + '/visits';
@@ -370,11 +371,8 @@ function registerAdminRoutes(app, layout) {
   });
   app.get(kpis, staffAccess, officeOnly, async (req, res) => {
     const totals = await visits.visitTotals();
-    const count = value => new Intl.NumberFormat('en-SB').format(BigInt(value));
-    send(req, res, 'KPIs', `<p>All-time totals</p><div class="staff-grid">
-      <section class="staff-panel"><h2>Inquiry form submissions</h2><p class="staff-count">${count(totals.inquiries)}</p></section>
-      <section class="staff-panel"><h2>Visits logged by field staff</h2><p class="staff-count">${count(totals.field_visits)}</p></section>
-    </div>`, kpis);
+    res.send(staffPage(layout, req, 'KPIs', renderKpis(totals), kpis,
+      '<script src="/admin-kpis.js" defer></script>'));
   });
   registerCrmRoutes(app, crm, (req, res, body, assets) => res.send(staffPage(layout, req, 'CRM', body, crm, assets)));
 }

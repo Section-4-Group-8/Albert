@@ -70,17 +70,36 @@ async function browseVisits(filters, photos, limit, offset) {
 }
 
 async function visitTotals() {
-  const { rows: [totals] } = await getPool().query(`
-    SELECT (SELECT count(*) FROM inquiry) AS inquiries,
-           (SELECT count(*) FROM field_entry f JOIN staff_user recorder ON recorder.staff_id = f.recorder_id
-            WHERE f.entry_type IN ${recordedTypes}
-              AND COALESCE(to_jsonb(f)->>'recorder_role_at_visit', recorder.role) = 'field_staff'
-              AND EXISTS (
-                SELECT 1 FROM entry_revision r
-                WHERE r.entry_id = f.entry_id
-                  AND COALESCE(to_jsonb(r)->>'field_sync_state', 'accepted') = 'accepted'
-              )) AS field_visits
+  const { rows } = await getPool().query(`
+    SELECT 'inquiries' AS metric, dimension, bucket, count(*) AS count
+    FROM inquiry
+    CROSS JOIN LATERAL (VALUES
+      ('type', inquiry_type),
+      ('month', to_char(submitted_at AT TIME ZONE 'Pacific/Guadalcanal', 'YYYY-MM'))
+    ) breakdown(dimension, bucket)
+    GROUP BY dimension, bucket
+    UNION ALL
+    SELECT 'field_visits' AS metric, dimension, bucket, count(*) AS count
+    ${visitRevision}
+    CROSS JOIN LATERAL (VALUES
+      ('type', f.entry_type),
+      ('month', to_char(r.observed_on, 'YYYY-MM')),
+      ('status', coalesce(review.decision, 'pending'))
+    ) breakdown(dimension, bucket)
+    WHERE f.entry_type IN ${recordedTypes}
+      AND COALESCE(to_jsonb(f)->>'recorder_role_at_visit', recorder.role) = 'field_staff'
+    GROUP BY dimension, bucket
   `);
+
+  const totals = {
+    inquiries: 0n,
+    field_visits: 0n,
+    breakdowns: { inquiries: { type: [], month: [] }, field_visits: { type: [], month: [], status: [] } },
+  };
+  for (const { metric, dimension, bucket, count } of rows) {
+    totals.breakdowns[metric][dimension].push({ bucket, count });
+    if (dimension === 'type') totals[metric] += BigInt(count);
+  }
   return totals;
 }
 
