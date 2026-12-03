@@ -41,7 +41,9 @@
 
   async function api(route, options = {}) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const photoPart = route.match(/^photos\/[^/]+\/(\d+)$/)?.[1];
+    const timeoutMs = photoPart === undefined ? 20000 : 60000;
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await root.fetch('/field/api/' + route, {
         cache:'no-store', redirect:'manual', ...options, signal:controller.signal,
@@ -51,12 +53,19 @@
       }
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        throw Object.assign(new Error(body.error || 'Sync interrupted. The entry is saved on this phone.'),{ status:response.status });
+        const message = body.error || `SRCA returned HTTP ${response.status}.`;
+        const detail = photoPart === undefined
+          ? message
+          : `Photo upload part ${Number(photoPart) + 1} failed: ${message}`;
+        throw Object.assign(new Error(`${detail} The entry is still saved on this phone. Tap Sync now to retry; if it happens again, share this message with your administrator.`),{ status:response.status });
       }
       return response.status === 204 ? null : await response.json();
     } catch (error) {
       if (error.name === 'AbortError') {
-        throw Object.assign(new Error('SRCA did not respond in time. The entry is still saved on this phone; try syncing again.'),{ status:503 });
+        const message = photoPart === undefined
+          ? 'SRCA did not respond in time.'
+          : `Uploading photo part ${Number(photoPart) + 1} timed out after ${timeoutMs / 1000} seconds.`;
+        throw Object.assign(new Error(`${message} The entry is still saved on this phone. Tap Sync now to retry; if it happens again, share this message with your administrator.`),{ status:503 });
       }
       if (error.status) throw error;
       throw Object.assign(new Error('Could not reach SRCA. The entry is still saved on this phone; try syncing again.'),{ status:503 });
@@ -95,13 +104,28 @@
   async function runSync() {
     const owner = await getDevice('owner');
     if (!owner) return;
-    const waiting = (await entries(owner)).filter(item => item.status === 'queued' && item.syncRequested === true);
-    if (!waiting.length) return;
+    const queued = (await entries(owner)).filter(item => item.status === 'queued' && item.syncRequested === true);
+    if (!queued.length) return;
+    // Validate saved photos before making any network request for an entry.
+    // This catches oversized photos retained by older app versions while offline.
+    const waiting = [];
+    let changed = false;
+    for (const entry of queued) {
+      const invalidPhoto = entry.photos?.find(photo => !photo.reuse &&
+        (!photo.blob || photo.blob.type !== 'image/jpeg' || photo.blob.size > 250000));
+      if (invalidPhoto) {
+        const missing = !invalidPhoto.blob;
+        await save({ ...entry, status:'blocked', error:missing
+          ? 'A saved photo is missing from this device. Edit the visit, remove that photo, and add it again.'
+          : 'A saved photo is not a compressed JPEG under 250 KB. Edit this visit to compress it before syncing.' });
+        changed = true;
+      } else waiting.push(entry);
+    }
+    if (!waiting.length) return changed;
     const current = await api('session');
     if (current.owner !== owner || (await getDevice('owner')) !== owner) {
       throw Object.assign(new Error('Sign in as the staff member who recorded these entries.'), {status:401});
     }
-    let changed = false;
     for (const entry of waiting.sort((a,b) => a.savedAt-b.savedAt)) {
       try { await transfer(owner,current.csrf,entry); changed = true; }
       catch (error) {
