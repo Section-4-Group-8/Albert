@@ -23,7 +23,7 @@
     </div>
   </header>
   <main id="main" class="wrap" tabindex="-1">
-    <p id="app-message" class="notice" role="status" aria-live="polite">Opening the field workspace…</p>
+    <p id="app-message" class="notice" role="status" aria-live="polite" hidden></p>
     <section id="locked" hidden>
       <h1>Open your field workspace</h1>
       <p>Connect to the internet and sign in to prepare this device for fieldwork.</p>
@@ -35,7 +35,7 @@
         <a class="primary" id="create" href="/field/new">Create new entry</a>
       </div>
       <section class="panel" aria-labelledby="entries-title">
-        <div class="row between"><h2 id="entries-title">My entries</h2><button id="sync" class="secondary" type="button">Sync now</button></div>
+        <div class="row between entries-heading"><h2 id="entries-title">My entries</h2><button id="sync" class="secondary" type="button">Sync now</button></div>
         <div id="entry-list"></div>
       </section>
       <button class="secondary" type="button" id="sign-out">Sign out</button>
@@ -73,10 +73,16 @@
           <label>Short note <span>(optional)</span><textarea name="note" rows="3" maxlength="2000"></textarea></label>
         </section>
         <section class="panel stack" aria-labelledby="photos-title">
-          <div class="row between"><h2 id="photos-title">Photos and consent</h2><span id="photo-count"></span></div>
+          <div class="row between"><h2 id="photos-title">Photos and consent</h2></div>
           <p>Collect a signature for each recognizable person. A parent or guardian must sign for a child.</p>
-          <label id="attach-photo">Add photo<input type="file" id="photo-picker" accept="image/jpeg,image/png,image/webp"></label>
           <div id="photo-list"></div>
+          <div class="photo-actions">
+            <label id="attach-photo" class="photo-picker">
+              <span id="photo-add-label">Add photo</span>
+              <input type="file" id="photo-picker" aria-label="Add a photo" accept="image/jpeg,image/png,image/webp">
+            </label>
+            <span id="photo-count" aria-live="polite">0 of 3</span>
+          </div>
         </section>
         <p id="save-status" class="notice" role="status" aria-live="polite"></p>
         <div class="row"><button class="primary" type="submit">Save entry</button><a class="back" href="/field/">Back to dashboard</a></div>

@@ -20,7 +20,11 @@
   const now = () => new Date(Date.now() + 11*60*60*1000).toISOString().slice(0,10);
   const val = key => form.elements.namedItem(key);
   const cval = key => consentForm.elements.namedItem(key);
-  const message = value => { byId('app-message').textContent = value || ''; };
+  const message = value => {
+    const notice = byId('app-message');
+    notice.textContent = value || '';
+    notice.hidden = !value;
+  };
   const saveStatus = value => { byId('save-status').textContent = value || ''; };
   const html = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -90,6 +94,23 @@
     const entries = byId('entry-list');
     entries.replaceChildren();
     const known = new Set();
+    const groups = [
+      { key:'draft', title:'Draft' },
+      { key:'attention', title:'Needs attention' },
+      { key:'waiting', title:'Waiting to sync' },
+      { key:'pending', title:'Pending review' },
+      { key:'approved', title:'Approved' },
+    ];
+    const cards = new Map(groups.map(group => [group.key, []]));
+    const groupFor = status => {
+      switch (String(status || '').toLowerCase()) {
+        case 'draft': return 'draft';
+        case 'blocked': case 'conflict': case 'rejected': return 'attention';
+        case 'queued': case 'syncrequested': return 'waiting';
+        case 'approved': return 'approved';
+        default: return 'pending';
+      }
+    };
     const ordered = [...local].sort((a,b) => b.savedAt-a.savedAt);
     for (const item of ordered) {
       const remote = context.records.find(record => record.entry_id === item.entry);
@@ -97,21 +118,41 @@
           (item.status === 'conflict' && remote.conflicts && !remote.conflicts.includes(item.revision)))) continue;
       known.add(item.entry);
       const status = item.status === 'queued' && item.syncRequested ? 'syncRequested' : item.status;
-      addCard(entries,item.entry,item.title || labels[item.type || item.fields?.type],
-        item.date || item.fields?.date,status,['draft','blocked'].includes(item.status),item.error);
+      cards.get(groupFor(status)).push({
+        id:item.entry, title:item.title || labels[item.type || item.fields?.type],
+        date:item.date || item.fields?.date, status,
+        editable:['draft','blocked'].includes(item.status), error:item.error,
+      });
     }
     for (const record of context.records) {
-      if (!known.has(record.entry_id)) addCard(entries,record.entry_id,record.initiative,record.observed_on,record.status,true);
+      if (!known.has(record.entry_id)) cards.get(groupFor(record.status)).push({
+        id:record.entry_id, title:record.initiative, date:record.observed_on,
+        status:record.status, editable:true,
+      });
     }
-    if (!entries.children.length) entries.append(html('p','Your saved entries will appear here.','empty'));
+    let hasEntries = false;
+    for (const group of groups) {
+      const items = cards.get(group.key);
+      if (!items.length) continue;
+      hasEntries = true;
+      const section = html('section',null,'entry-group');
+      section.setAttribute('aria-labelledby','entries-group-' + group.key);
+      const heading = html('h3',`${group.title} (${items.length})`,'entry-group-heading');
+      heading.id = 'entries-group-' + group.key;
+      section.append(heading);
+      for (const item of items) {
+        addCard(section,item.id,item.title,item.date,item.status,item.editable,item.error);
+      }
+      entries.append(section);
+    }
+    if (!hasEntries) entries.append(html('p','Your saved entries will appear here.','empty'));
   }
 
   function addCard(container, id, title, date, status, editable, error) {
     const card = html('article',null,'entry');
     const row = html('div',null,'entry-card');
     const info = html('div');
-    info.append(html('h3',title || 'Field entry','entry-name'),html('p',date || ''));
-    if (error) info.append(html('p',error));
+    info.append(html('h4',title || 'Field entry','entry-name'),html('p',date || ''));
     const actions = html('div',null,'row');
     actions.append(badge(status));
     if (editable) {
@@ -121,6 +162,7 @@
     }
     row.append(info,actions);
     card.append(row);
+    if (error) card.append(html('p','Why it needs attention: ' + error,'entry-error'));
     container.append(card);
   }
 
@@ -219,8 +261,13 @@
     photoUrls = [];
     const list = byId('photo-list');
     list.replaceChildren();
-    byId('photo-count').textContent = current.photos.length + ' of 3';
-    byId('photo-picker').disabled = current.photos.length >= 3 || previewBusy;
+    const photoCount = current.photos.length;
+    byId('photo-count').textContent = photoCount + ' of 3';
+    byId('photo-add-label').textContent = photoCount ? 'Add another photo' : 'Add photo';
+    byId('photo-picker').setAttribute('aria-label',photoCount ? 'Add another photo' : 'Add a photo');
+    const photoLimitReached = photoCount >= 3 || previewBusy;
+    byId('photo-picker').disabled = photoLimitReached;
+    byId('attach-photo').setAttribute('aria-disabled',String(photoLimitReached));
     for (const photo of current.photos) {
       const item = html('article',null,'photo');
       if (photo.reuse) {
