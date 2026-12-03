@@ -1,6 +1,5 @@
 .map-page { background: var(--sand); padding-block: clamp(32px, 5vw, 64px); }
 .map-intro { max-width: 65ch; margin-top: 12px; }
-.map-demo { margin-top: 8px; font-size: .875rem; }
 .map-layout {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
@@ -24,7 +23,7 @@
 .map-pin-leader { fill: none; stroke: var(--ink); stroke-width: 1.5; }
 .map-country { position: absolute; inset: 12px auto auto 12px; color: var(--ocean); font-weight: 700; pointer-events: none; }
 .map-tools { position: absolute; inset: auto auto 12px 12px; display: flex; gap: 4px; }
-.map-tools button, #location-filter, #location-list button {
+.map-tools button, .map-filters select {
   min-height: 44px;
   padding: 4px 12px;
   border: 1px solid var(--ocean);
@@ -63,31 +62,25 @@
 .map-pin[aria-pressed="true"] { z-index: 1; }
 .map-pin[aria-pressed="true"]::after { box-shadow: 0 0 0 3px var(--ink); background: var(--gold); }
 .map-caption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding-top: 8px; font-size: .875rem; }
-.map-directory { background: var(--white); border-radius: var(--radius); padding: 16px; }
-.map-directory label { display: inline-block; margin: 12px 8px 0 0; }
-#location-status { margin-top: 8px; font-size: .875rem; }
-#location-list { display: grid; gap: 4px; list-style: none; padding: 4px; margin: 4px -4px 0; max-height: 15rem; overflow-y: auto; }
-#location-list button { width: 100%; text-align: left; }
-#location-list button small { display: block; margin-top: .2rem; font-weight: 400; }
-#location-list button[aria-pressed="true"] { background: var(--ocean); color: var(--white); }
-#location-detail { margin-top: 16px; background: var(--sand); overflow: hidden; border-radius: var(--radius); }
-#location-photo { width: 100%; aspect-ratio: 1.8; object-fit: cover; }
-.location-copy { padding: 16px; }
-#location-type { color: var(--green); font-weight: 700; }
-#location-place { margin-top: 4px; font-weight: 700; }
-#location-description { margin-top: 8px; }
-#location-description, .map-table-description { white-space: pre-line; overflow-wrap: anywhere; }
-#location-profile { margin-top: 8px; }
-.map-location-table { margin-top: 24px; }
-.map-table-scroll { overflow-x: auto; margin-top: 12px; }
-.map-location-table table { width: 100%; min-width: 38rem; border-collapse: collapse; text-align: left; }
-.map-location-table :is(th,td) { padding: 12px; vertical-align: top; border-bottom: 1px solid #d8e1e4; }
-.map-location-table thead th, .map-location-table tr[data-selected] { background: #edf4f7; }
-.map-location-table img { width: 104px; max-width: none; aspect-ratio: 4/3; object-fit: cover; border-radius: var(--radius); }
-.map-location-table button { border: 0; background: transparent; text-align: left; padding: 0; color: var(--ocean); font-weight: 700; text-decoration: underline; cursor: pointer; }
-.map-table-type, .map-table-coordinates { display: block; font-size: .875rem; }
-.map-table-description { min-width: 15rem; }
+.map-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; margin-bottom: 12px; }
+.map-filters label { display: grid; align-content: start; gap: 4px; min-width: 0; font-weight: 700; }
+.map-filters select { width: 100%; }
+.map-details { min-width: 0; background: var(--white); border-radius: var(--radius); padding: 20px; }
+#location-status { margin-top: 8px; }
+#location-detail { margin-top: 16px; }
+.location-facts { display: grid; gap: 12px; margin: 0; }
+.location-facts > div { border-top: 1px solid #d8e1e4; padding-top: 12px; }
+.location-facts dt, .location-media h3 { color: var(--ocean); font-size: 1rem; font-weight: 700; }
+.location-facts dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+#location-name { font-size: clamp(1.2rem, 2vw, 1.5rem); }
+#location-type { display: block; color: var(--green); font-size: .875rem; }
+#location-description { white-space: pre-line; }
+#location-profile { margin-top: 12px; }
+.location-media { border-top: 1px solid #d8e1e4; margin-top: 12px; padding-top: 12px; }
+#location-photos { display: grid; gap: 8px; list-style: none; padding: 0; margin: 8px 0 0; }
+#location-photos img { display: block; width: 100%; height: auto; border-radius: var(--radius); }
 @media (max-width: 760px) {
   .map-layout { grid-template-columns: 1fr; gap: 16px; }
   .map-frame { height: 380px; }
 }
+@media (max-width: 440px) { .map-filters { grid-template-columns: 1fr; } }

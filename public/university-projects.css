@@ -38,6 +38,8 @@
 .project-form button:disabled { opacity: .6; cursor: default; }
 .project-milestones, .project-records { display: grid; gap: 16px; }
 .project-records .project-record { margin-top: 0; }
+.project-record h5 { font: 700 1.05rem/1.3 var(--font-body); }
+.project-manage { white-space: nowrap; }
 .project-funded { margin-top: 40px; }
 .project-funded h4 { font: 700 1.25rem/1.25 var(--font-body); }
 .project-funding { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 0; }

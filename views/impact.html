@@ -1,10 +1,22 @@
   <main id="main-content" class="map-page" tabindex="-1">
     <div class="container">
       <h1>Impact map</h1>
-      <p class="map-intro">Explore projects and businesses across the Solomon Islands. Select a pin or a location to see its details.</p>
+      <p class="map-intro">Explore projects and businesses across the Solomon Islands. Select a pin or choose a location to see its details.</p>
 
       <div class="map-layout">
         <section class="map-panel" aria-label="Solomon Islands map">
+          <div class="map-filters">
+            <label for="location-filter">Show
+              <select id="location-filter" disabled>
+                <option value="all">All locations</option>
+                <option value="project">Projects</option>
+                <option value="business">Businesses</option>
+              </select>
+            </label>
+            <label for="location-selector">Choose a location
+              <select id="location-selector" disabled></select>
+            </label>
+          </div>
           <div class="map-frame">
             <div id="map-viewport" tabindex="0" role="region" aria-label="Interactive map" aria-describedby="map-controls-help">
               <svg id="map-geography" aria-hidden="true" focusable="false"></svg>
@@ -23,38 +35,24 @@
           </div>
         </section>
 
-        <section class="map-directory" aria-labelledby="location-heading">
-          <h2 id="location-heading">Locations</h2>
-          <label for="location-filter">Show</label>
-          <select id="location-filter">
-            <option value="all">All locations</option>
-            <option value="project">Projects</option>
-            <option value="business">Businesses</option>
-          </select>
-          <p id="location-status" role="status">Loading locations…</p>
-          <ul id="location-list"></ul>
-          <article id="location-detail" aria-live="polite" tabindex="-1" hidden>
-            <img id="location-photo" alt="">
-            <div class="location-copy">
-              <p id="location-type"></p>
-              <h3 id="location-name"></h3>
-              <p id="location-place"></p>
-              <p id="location-description"></p>
-              <p id="location-profile" hidden><a href="/businesses">View business profile</a></p>
-            </div>
+        <section class="map-details" aria-labelledby="location-heading">
+          <h2 id="location-heading">Location details</h2>
+          <p id="location-status" role="status">Loading locations.</p>
+          <article id="location-detail" tabindex="-1" hidden>
+            <dl class="location-facts" aria-live="polite">
+              <div><dt>Name</dt><dd><strong id="location-name"></strong><span id="location-type"></span></dd></div>
+              <div><dt>Location / site</dt><dd id="location-place"></dd></div>
+              <div><dt>Description</dt><dd id="location-description"></dd></div>
+            </dl>
+            <p id="location-profile" hidden><a href="/businesses">View business profile</a></p>
+            <section class="location-media" aria-labelledby="location-photos-heading">
+              <h3 id="location-photos-heading">Photos</h3>
+              <p id="location-photos-empty" hidden>No public photos available.</p>
+              <ul id="location-photos"></ul>
+            </section>
           </article>
         </section>
       </div>
-      <section class="map-directory map-location-table" aria-labelledby="location-table-heading" hidden>
-        <h2 id="location-table-heading">Location directory</h2>
-        <div class="map-table-scroll" tabindex="0" role="region" aria-labelledby="location-table-heading">
-          <table>
-            <thead><tr><th scope="col">Name</th><th scope="col">Photo</th><th scope="col">Location</th><th scope="col">Description</th></tr></thead>
-            <tbody id="location-rows"></tbody>
-          </table>
-        </div>
-        <p id="location-table-empty" hidden>No locations match this filter.</p>
-      </section>
       <noscript><p>Enable JavaScript to explore the map and its locations.</p></noscript>
     </div>
   </main>

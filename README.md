@@ -63,8 +63,9 @@ and queue an email copy of the answers. See [CRM email delivery](CRM-setup.md#em
 for the sender setup. **Earlier university inquiries** lets an admin link an
 existing submission to a problem and carry its proposal into the application queue.
 
-Admins publish open problems. **Manage posted problems and scoring rubrics** lets
-admins edit the description and application deadline, close or reopen applications,
+The admin **University Projects** page lists each problem with its applications.
+The **Manage** button beside each problem lets admins edit the description and
+application deadline, close or reopen applications,
 and add, edit, or remove scoring criteria. Existing reviews retain the criteria used
 when they were scored. The default rubric scores community need, feasibility,
 sustainability, and measuring results equally on a 0–5 scale. Existing configured

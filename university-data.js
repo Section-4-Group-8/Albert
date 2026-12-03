@@ -20,7 +20,12 @@ async function fundedProjects() {
 }
 
 async function allOpportunities() {
-  const { rows } = await getPool().query('SELECT opportunity_id, title FROM opportunity ORDER BY title, opportunity_id');
+  const { rows } = await getPool().query(`
+    SELECT o.opportunity_id, o.title, o.status, o.closes_on::text,
+           live.opportunity_id IS NOT NULL AS accepting
+    FROM opportunity o LEFT JOIN public_university_opportunity live USING (opportunity_id)
+    ORDER BY o.title, o.opportunity_id
+  `);
   return rows;
 }
 

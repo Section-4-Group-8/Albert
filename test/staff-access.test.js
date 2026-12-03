@@ -76,7 +76,12 @@ let applicationStatus = 'submitted';
 require.cache[require.resolve('../university-data')] = { exports: {
   async applications(filter) {
     return filter?.id ? [{ title: 'Test project', team_name: 'Test team', university_name: 'Test university',
-      status: applicationStatus, proposal: 'Test proposal', approved_funding_total: '100', approved_currency_code: 'SBD' }] : [];
+      status: applicationStatus, proposal: 'Test proposal', approved_funding_total: '100', approved_currency_code: 'SBD' }]
+      : filter?.subject ? [] : [
+        { application_id: '21', opportunity_id: '7', team_name: 'Water team', university_name: 'Test university', status: 'submitted' },
+        { application_id: '22', opportunity_id: '8', team_name: 'Education team', university_name: 'Test university', status: 'approved' },
+        { application_id: '23', opportunity_id: '7', team_name: 'Island team', university_name: 'Another university', status: 'withdrawn' },
+      ];
   },
   async opportunities() { return [{ opportunity_id: '7', title: 'Test water project', problem: 'Test problem' }]; },
   async milestonesFor() { return [{ milestone_id: '1', milestone_number: 1, deliverable: 'Test milestone', report_id: '1',
@@ -84,7 +89,11 @@ require.cache[require.resolve('../university-data')] = { exports: {
   async fundedProjects() { return []; },
   async linkApplicantTeams() {},
   async unconvertedInquiries() { return []; },
-  async allOpportunities() { return []; },
+  async allOpportunities() { return [
+    { opportunity_id: '7', title: 'Water access', status: 'open', accepting: true, closes_on: '2026-12-10' },
+    { opportunity_id: '8', title: 'Education access', status: 'closed', accepting: false },
+    { opportunity_id: '9', title: 'Employment access', status: 'draft', accepting: false },
+  ]; },
   async createOpportunity() { calls.push(['university-publish']); },
   async importInquiry() { calls.push(['university-import']); return '1'; },
   async scoreApplication() { calls.push(['university-score']); },
@@ -191,6 +200,32 @@ async function request(url, person, method = 'GET', body = {}) {
     ...(method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
   }, ...(method === 'POST' ? { body: new URLSearchParams(body) } : {}) });
 }
+
+test('university staff page shows applications under their problems with admin-only Manage buttons', async () => {
+  for (const role of ['admin', 'editor', 'viewer']) {
+    const response = await request('/admin/university-projects', actor(role));
+    assert.equal(response.status, 200);
+    const markup = await response.text();
+    const problem = id => new RegExp('<article[^>]+id="problem-' + id + '"[^>]*>([\\s\\S]*?)</article>\\s*(?=<article class="staff-panel|</section>)');
+    for (const [id, expected, unexpected] of [
+      [7, ['Water team', 'Island team'], ['Education team']],
+      [8, ['Education team', 'Closed'], ['Water team', 'Island team']],
+      [9, ['Employment access', 'No applications yet.'], ['Education team', 'Water team']],
+    ]) {
+      const [group] = markup.match(problem(id)) || [];
+      assert.ok(group);
+      for (const name of expected) assert.ok(group.includes(name));
+      for (const name of unexpected) assert.ok(!group.includes(name));
+      assert.equal(group.includes('/admin/university-projects/opportunities/' + id), role === 'admin');
+      if (role === 'admin') assert.match(group, />Manage<\/a>/);
+    }
+    assert.match(markup, /class="button" href="\/university-projects">Open the public university project board<\/a>/);
+    assert.doesNotMatch(markup, /Manage posted problems and scoring rubrics/);
+  }
+  const previousIndex = await request('/admin/university-projects/opportunities', actor('admin'));
+  assert.equal(previousIndex.status, 302);
+  assert.equal(previousIndex.headers.get('location'), '/admin/university-projects#posted-problems');
+});
 
 test('public university Apply opens a preselected project application without a session', async () => {
   const board = await request('/university-projects');

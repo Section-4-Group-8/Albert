@@ -11,7 +11,7 @@ const {
   reviewScores, saveReport, scoreApplication, submitApplication, unconvertedInquiries,
 } = require('./university-data');
 
-const { opportunityManagement, registerOpportunityManagement } = require('./university-opportunities');
+const { registerOpportunityManagement } = require('./university-opportunities');
 
 const board = '/university-projects';
 const admin = '/admin/university-projects';
@@ -54,13 +54,34 @@ function fundedCards(records) {
   </section>`;
 }
 
-function applicationList(records, prefix) {
+function applicationList(records, prefix, grouped = false) {
   if (!records.length) return '<p>No applications yet.</p>';
+  const heading = grouped ? 'h5' : 'h3';
   return `<div class="project-records">${records.map(item => `<article class="project-record">
-    <h3><a href="${prefix}/${h(item.application_id)}">${h(item.team_name)} · ${h(item.title)}</a></h3>
+    <${heading}><a href="${prefix}/${h(item.application_id)}">${h(item.team_name)}${grouped ? '' : ' · ' + h(item.title)}</a></${heading}>
     <p>${h(item.university_name)}${item.submitted_on ? ' · ' + displayDate(item.submitted_on) : ''}</p>
     <p><span class="staff-status ${h(item.status)}">${statusLabel[item.status]}</span></p>
   </article>`).join('')}</div>`;
+}
+
+function postedProblems(projects, applications, mayManage) {
+  if (!projects.length) return '<p>No problems have been posted yet.</p>';
+  const byProblem = Map.groupBy(applications, item => item.opportunity_id);
+  const statuses = { draft: 'Draft', open: 'Deadline passed', closed: 'Closed', archived: 'Archived' };
+
+  return projects.map(problem => {
+    const id = h(problem.opportunity_id);
+    const status = problem.accepting ? 'Accepting applications' : statuses[problem.status];
+    return `<article class="staff-panel staff-stack" id="problem-${id}" aria-labelledby="problem-title-${id}">
+      <header class="staff-heading">
+        <div><h3 id="problem-title-${id}">${h(problem.title)}</h3>
+          <p>${status}${problem.closes_on ? ' · Application deadline ' + displayDate(problem.closes_on) : ''}</p></div>
+        ${mayManage ? `<a class="button project-manage" href="${admin}/opportunities/${id}" aria-label="Manage ${h(problem.title)}">Manage</a>` : ''}
+      </header>
+      <h4>Applications</h4>
+      ${applicationList(byProblem.get(problem.opportunity_id) || [], admin, true)}
+    </article>`;
+  }).join('');
 }
 
 function openProblemForm(csrf) {
@@ -319,12 +340,11 @@ function registerUniversityRoutes(app, { readView, renderPage, layout = readView
   app.get(admin, staffAccess, requirePermission('university.read'), async (req, res) => {
     const mayManage = can(req.staff, 'university.manage');
     const [records, earlier, projects] = await Promise.all([
-      applications(), mayManage ? unconvertedInquiries() : [], mayManage ? allOpportunities() : [],
+      applications(), mayManage ? unconvertedInquiries() : [], allOpportunities(),
     ]);
     sendStaff(req, res, 'University Projects', readView('university-project-review')
-      .replace('{{manageProblems}}', () => mayManage ? opportunityManagement(admin) : '')
       .replace('{{openProblemForm}}', () => mayManage ? openProblemForm(req.session.csrf) : '')
-      .replace('{{applicationRecords}}', () => applicationList(records, admin))
+      .replace('{{postedProblems}}', () => postedProblems(projects, records, mayManage))
       .replace('{{earlierInquiries}}', () => earlierInquiries(earlier, projects, req.session.csrf)));
   });
 

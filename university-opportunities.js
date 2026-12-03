@@ -5,10 +5,6 @@ const { requirePermission } = require('./staff-permissions');
 const { escapeHtml: h, httpError, input, recordId, transaction } = require('./site-data');
 const { date } = require('./crm/rules');
 
-function opportunityManagement(admin) {
-  return `<p><a href="${admin}/opportunities">Manage posted problems and scoring rubrics</a></p>`;
-}
-
 function positiveDecimal(value, label, pattern) {
   if (typeof value !== 'string' || !pattern.test(value) || Number(value) <= 0) {
     throw httpError(400, `Enter a valid ${label} greater than zero.`);
@@ -68,17 +64,7 @@ async function change(id, body, staffId) {
 function registerOpportunityManagement(app, admin, send) {
   const root = admin + '/opportunities';
   const access = [staffAccess, requirePermission('university.manage')];
-  app.get(root, ...access, async (req, res) => {
-    const { rows } = await getPool().query(`SELECT o.opportunity_id, o.title, o.status, o.closes_on::text,
-      live.opportunity_id IS NOT NULL AS accepting
-      FROM opportunity o LEFT JOIN public_university_opportunity live USING (opportunity_id)
-      ORDER BY o.title, o.opportunity_id`);
-    send(req, res, 'Manage posted problems', `<p><a href="${admin}">Back to University Projects</a></p>
-      <ul>${rows.map(row => `<li><a href="${root}/${h(row.opportunity_id)}">${h(row.title)}</a>
-        · ${row.accepting ? 'Accepting applications' : row.status === 'open' ? 'Deadline passed' : h(row.status)}
-        ${row.closes_on ? ' · ' + h(row.closes_on) : ''}</li>`).join('')}</ul>
-      ${rows.length ? '' : '<p>No problems have been posted yet.</p>'}`);
-  });
+  app.get(root, ...access, (_req, res) => res.redirect(admin + '#posted-problems'));
   app.get(root + '/:id', ...access, async (req, res) => {
     const id = recordId(req.params.id);
     const { rows: [item] } = await getPool().query(`SELECT o.title, o.problem, o.status, o.closes_on::text,
@@ -100,7 +86,7 @@ function registerOpportunityManagement(app, admin, send) {
       <label>Weight <input type="number" name="weight" min="0.0001" max="9999.9999" step="0.0001" value="${h(criterion.weight)}" required></label>
       <label>Maximum score <input type="number" name="maximum" min="0.01" max="999999.99" step="0.01" value="${h(criterion.maximum_score)}" required></label>`,
       criterion.criterion_id ? 'Save criterion' : 'Add criterion');
-    send(req, res, item.title, `<p><a href="${root}">All posted problems</a></p>
+    send(req, res, item.title, `<p><a href="${admin}#problem-${id}">Back to posted problems</a></p>
       ${req.query.saved === '1' ? '<p class="staff-notice" role="status">Changes saved.</p>' : ''}
       <section class="staff-panel staff-stack"><h2>Problem details</h2>
       <p>${item.accepting ? 'Accepting applications' : item.status === 'open' ? 'Deadline passed' : h(item.status)}</p>
@@ -122,4 +108,4 @@ function registerOpportunityManagement(app, admin, send) {
   });
 }
 
-module.exports = { opportunityManagement, registerOpportunityManagement };
+module.exports = { registerOpportunityManagement };

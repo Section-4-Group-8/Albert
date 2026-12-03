@@ -3,13 +3,13 @@ const viewport = byId('map-viewport');
 const geography = byId('map-geography');
 const pins = byId('map-pins');
 const filter = byId('location-filter');
-const list = byId('location-list');
+const selector = byId('location-selector');
 const status = byId('location-status');
 const detail = byId('location-detail');
-const photo = byId('location-photo');
+const gallery = byId('location-photos');
+const noPhotos = byId('location-photos-empty');
 const zoomIn = byId('map-in');
 const zoomOut = byId('map-out');
-const tableRows = byId('location-rows');
 const profile = byId('location-profile');
 const compactMap = window.matchMedia('(max-width: 760px)');
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -147,34 +147,21 @@ function zoomBy(factor, x = viewport.clientWidth / 2, y = viewport.clientHeight 
 function showLocation(location, center = false) {
   selectedId = location?.id;
   detail.hidden = !location;
+  status.hidden = Boolean(location);
   for (const marker of markers) {
-    const selected = marker.location.id === selectedId;
-    marker.pin?.setAttribute('aria-pressed', String(selected));
-    marker.button.setAttribute('aria-pressed', String(selected));
-    marker.tableButton.setAttribute('aria-pressed', String(selected));
-    marker.row.toggleAttribute('data-selected', selected);
-    if (selected) {
-      const item = marker.button.getBoundingClientRect();
-      const menu = list.getBoundingClientRect();
-      if (item.top < menu.top) list.scrollTop += item.top - menu.top - 4;
-      else if (item.bottom > menu.bottom) list.scrollTop += item.bottom - menu.bottom + 4;
-    }
+    marker.pin?.setAttribute('aria-pressed', String(marker.location.id === selectedId));
   }
   if (!location) return;
 
+  selector.value = selectedId;
   byId('location-name').textContent = location.name;
   byId('location-type').textContent = location.type === 'business' ? 'Business' : 'Project';
   byId('location-place').textContent = location.place;
-  byId('location-description').textContent = location.description;
+  byId('location-description').textContent = location.description?.trim() || 'No description available.';
   profile.hidden = !location.profileUrl;
   if (location.profileUrl) profile.querySelector('a').href = location.profileUrl;
-  photo.hidden = !location.photo?.url;
-  if (!photo.hidden) {
-    photo.alt = location.photo.alt || '';
-    photo.src = location.photo.url;
-  } else {
-    photo.removeAttribute('src');
-  }
+
+  renderPhotos(location);
   const point = markers.find(marker => marker.location.id === selectedId)?.point;
   if (center && point) {
     camera = { ...point, zoom: Math.max(camera.zoom, 2) };
@@ -182,70 +169,37 @@ function showLocation(location, center = false) {
   }
 }
 
-photo.addEventListener('error', () => { photo.hidden = true; });
-
-function locationRow(location, point) {
-  const row = document.createElement('tr');
-  const name = document.createElement('th');
-  name.scope = 'row';
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.textContent = location.name;
-  button.addEventListener('click', () => {
-    showLocation(location, true);
-    (compactMap.matches ? detail : viewport).scrollIntoView({ block: 'nearest' });
-    detail.focus({ preventScroll: true });
-  });
-  const type = document.createElement('span');
-  type.className = 'map-table-type';
-  type.textContent = location.type === 'business' ? 'Business' : 'Project';
-  name.append(button, type);
-  row.append(name);
-
-  const image = row.insertCell();
-  image.textContent = 'No photo available';
-  if (location.photo?.url) {
-    const thumbnail = document.createElement('img');
-    thumbnail.alt = location.photo.alt || '';
-    thumbnail.loading = 'lazy';
-    thumbnail.addEventListener('error', () => { image.textContent = 'Photo unavailable'; });
-    thumbnail.src = location.photo.url;
-    image.replaceChildren(thumbnail);
-  }
-  const place = row.insertCell();
-  place.textContent = location.place;
-  if (hasCoordinates(location)) {
-    const coordinates = document.createElement('span');
-    coordinates.className = 'map-table-coordinates';
-    coordinates.textContent = `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}${point ? '' : ' (outside map area)'}`;
-    place.append(coordinates);
-  }
-  const description = row.insertCell();
-  description.className = 'map-table-description';
-  description.textContent = location.description;
-  tableRows.append(row);
-  return { row, tableButton: button };
+function renderPhotos(location) {
+  const photos = location.photos ?? (location.photo ? [location.photo] : []);
+  gallery.replaceChildren(...photos.map(({ url, alt }, index) => {
+    const item = document.createElement('li');
+    const image = document.createElement('img');
+    image.alt = alt || `Photo ${index + 1} of ${location.name}`;
+    image.loading = 'lazy';
+    image.addEventListener('error', () => {
+      item.remove();
+      noPhotos.hidden = Boolean(gallery.childElementCount);
+    }, { once: true });
+    image.src = url;
+    item.append(image);
+    return item;
+  }));
+  noPhotos.hidden = Boolean(photos.length);
 }
 
 function updateLocations() {
-  const visible = locations.filter((location) => filter.value === 'all' || location.type === filter.value);
+  const visible = locations.filter(location => filter.value === 'all' || location.type === filter.value);
   pins.replaceChildren();
   leaders.replaceChildren();
-  list.replaceChildren();
-  tableRows.replaceChildren();
-  markers = visible.map((location) => {
+  selector.replaceChildren();
+  selector.disabled = !visible.length;
+  markers = visible.map(location => {
     const point = mapPoint(location);
-    const item = document.createElement('li');
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = location.name;
-    const place = document.createElement('small');
-    place.textContent = location.place;
-    button.append(place);
-    button.addEventListener('click', () => showLocation(location, true));
-    item.append(button);
-    list.append(item);
-    const marker = { location, point, button, ...locationRow(location, point) };
+    const option = document.createElement('option');
+    option.value = location.id;
+    option.textContent = `${location.name} - ${location.place}`;
+    selector.append(option);
+    const marker = { location, point };
     if (point) {
       const pin = document.createElement('button');
       pin.type = 'button';
@@ -265,16 +219,16 @@ function updateLocations() {
     }
     return marker;
   });
-  const empty = byId('location-table-empty');
-  empty.closest('section').hidden = false;
-  empty.hidden = visible.length > 0;
-  tableRows.closest('.map-table-scroll').hidden = !visible.length;
-  status.textContent = visible.length ? `${visible.length} ${visible.length === 1 ? 'location' : 'locations'}` : 'No locations found.';
-  const unmapped = visible.length - pins.childElementCount;
-  if (unmapped) status.textContent += ` (${unmapped} without a map pin)`;
-  showLocation(visible.find((location) => location.id === selectedId) || visible[0]);
+  status.textContent = 'No locations match this filter.';
+  const selected = markers.find(marker => marker.location.id === selectedId) ?? markers.find(marker => marker.point) ?? markers[0];
+  showLocation(selected?.location);
   fitMap();
 }
+
+selector.addEventListener('change', () => {
+  const marker = markers.find(({ location }) => location.id === selector.value);
+  if (marker) showLocation(marker.location, true);
+});
 
 zoomIn.addEventListener('click', () => zoomBy(1.5));
 zoomOut.addEventListener('click', () => zoomBy(1 / 1.5));
@@ -337,7 +291,7 @@ loadJson('/impact-map/coastline.json').then(({ features }) => {
   }
   draw();
 }).catch(() => {
-  byId('map-controls-help').textContent = 'Map outlines are unavailable. You can still explore the location list.';
+  byId('map-controls-help').textContent = 'Map outlines are unavailable. Use the location selector to explore.';
 });
 
 filter.disabled = true;
