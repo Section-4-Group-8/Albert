@@ -133,7 +133,9 @@ const from = `FROM public.inquiry i JOIN public.contact c USING(contact_id)
       WHERE extract(isodow FROM (i.submitted_at AT TIME ZONE 'Pacific/Guadalcanal')::date + day_offset) < 6
     ) d CROSS JOIN LATERAL (
       SELECT EXISTS (SELECT FROM public.inquiry_response response
-        WHERE response.inquiry_id=i.inquiry_id AND response.response_kind='staff_reply') AS replied
+        WHERE response.response_kind='staff_reply' AND (response.inquiry_id=i.inquiry_id OR EXISTS (
+          SELECT FROM public.inquiry duplicate WHERE duplicate.inquiry_id=response.inquiry_id AND duplicate.merged_into=i.inquiry_id
+        ))) AS replied
     ) replies
     GROUP BY replies.replied
   ) due`;

@@ -30,7 +30,7 @@ pages.find(p => p.slug === 'contact').sections.find(s => s.type === 'contact').d
 async function pageCatalog(client) {
   const { rows } = await client.query(`SELECT i.initiative_id, i.name, b.description, b.sustainability_progress, b.started_on::text
     FROM initiative i JOIN business_profile b USING (initiative_id)
-    WHERE i.initiative_kind = 'business' ORDER BY i.name, i.initiative_id`);
+    WHERE i.initiative_kind = 'business' AND to_jsonb(i)->>'crm_archived_at' IS NULL ORDER BY i.name, i.initiative_id`);
   return [...pages, ...rows.map(b => ({ slug: 'business-' + b.initiative_id, title: b.name,
     url: '/businesses/' + b.initiative_id, business: b, sections: [
       { key: 'profile', title: 'Business description', defaultContent: b.description, order: 0, type: 'text' },

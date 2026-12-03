@@ -15,7 +15,9 @@ Both are additive and safe to rerun. They create `public.ai_reply_context` and `
 
 - Preserve the existing Gemini secret references, `SRCA_AI_ENABLED`, and remaining `SRCA_AI_BUDGET_USD` allowance. Replies and classification share the same durable budget and hourly allowance. No new key, secret, or budget reset is needed.
 - Preserve the existing database, session, Cognito, SES, and canonical-origin settings. No new AWS resource is required by these changes.
-- Package from a fresh pull of main. Keep `server.js`, `package.json`, and `.ebextensions/https.config` at the ZIP root. Exclude `.git`, local `.env` files, and `node_modules`; install from the committed lockfile. Validate the ZIP before uploading.
+- Package from a fresh pull of main. Keep `server.js`, `package.json`, `.ebextensions/https.config`, and
+  `.platform/nginx/conf.d/srca-upload-limit.conf` at the ZIP root. Apply
+  `database/staff-record-management.sql` as the database owner before deploying the staff management features. Exclude `.git`, local `.env` files, and `node_modules`; install from the committed lockfile. Validate the ZIP before uploading.
 - Deploy one agreed application version. Do not overlap another environment update.
 
 ## What is implemented

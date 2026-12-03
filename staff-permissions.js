@@ -16,6 +16,7 @@ const permissions = Object.freeze({
   'university.manage': ['admin'],
   'crm.manage': ['admin'],
   'crm.export': ['admin'],
+  'records.manage': ['admin', 'editor'],
   'content.read': ['admin', 'editor', 'viewer'],
   'content.edit': ['admin', 'editor'],
   'content.publish': ['admin', 'editor'],

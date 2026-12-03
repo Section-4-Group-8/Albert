@@ -6,6 +6,7 @@ const { parseContact } = require('./contact-content');
 const data = require('./cms-data');
 const { registerCmsWorkspace } = require('./cms-workspace');
 const { assets: mediaAssets, mediaOptions } = require('./cms-media');
+const { registerCmsUploads, assetScripts } = require('./cms-uploads');
 
 const root = '/admin/content';
 const csrf = req => `<input type="hidden" name="csrf" value="${h(req.session.csrf)}">`;
@@ -65,6 +66,8 @@ function detail(req, model, library, error) {
       <p>This preview is private to authorized staff.</p><div class="cms-preview">${section.type === 'contact' ? contactPreview(preview)
         : section.type === 'gallery' ? photos(model.assets.filter(a => a.cleared))
         : (['annual-reports', 'governance'].includes(section.key) ? documents : sectionMarkup)({ content: preview, assets: model.assets.filter(a => a.cleared) })}</div>
+      ${model.assets.filter(a => a.storage_key?.startsWith('accountability-pdf/') && a.cleared).map(a =>
+        `<p><a href="/admin/content/uploads/pdf/${h(a.item_id)}">Download draft PDF · ${h(a.alt_text)}</a></p>`).join('')}
       ${model.assets.some(a => !a.cleared) ? '<p class="staff-notice">Some attached media is hidden because consent is missing or withdrawn. Remove it from a new draft before publishing.</p>' : ''}
       ${publish && selected?.status === 'draft' && selected.version_id === latestId ? `<form method="post" action="${route(model)}/versions/${h(selected.version_id)}/publish">
         ${tokens}<p>Publishing changes the public website immediately. Review this preview first.</p><button class="button" type="submit">Publish this draft</button></form>` : ''}
@@ -86,6 +89,8 @@ function registerCmsRoutes(app, layout, renderPreview) {
   const publish = [staffAccess, requirePermission('content.publish'), checkCsrf];
   const send = (req, res, title, body) => res.send(staffPage(layout, req, title, body, root, mediaAssets));
   registerCmsWorkspace(app, layout, renderPreview);
+  registerCmsUploads(app, (req, res, title, body) =>
+    res.send(staffPage(layout, req, title, body, root, assetScripts)));
   app.get(root + '/:slug/:key', ...read, async (req, res) => {
     const model = await data.readSection(req.params.slug, req.params.key, req.query.version || null);
     const library = can(req.staff, 'content.edit') ? await data.mediaLibrary(model.assets.map(a => a.item_id)) : [];

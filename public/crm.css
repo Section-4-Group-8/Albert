@@ -100,3 +100,5 @@
 }
 @media (max-width: 440px) { .crm-hero-content { align-items: flex-start; flex-direction: column; } }
 
+
+.crm-open-project { white-space: nowrap; }

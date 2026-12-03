@@ -125,3 +125,5 @@ th[aria-sort="descending"] .staff-sort-arrow::before { content: '↓'; }
 @media (max-width: 760px) {
   .conflict-columns { grid-template-columns: 1fr; }
 }
+
+.record-target { width: min(100%, 32rem); }

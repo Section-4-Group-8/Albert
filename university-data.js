@@ -144,7 +144,7 @@ async function projectsForCrm(status, limit, offset) {
 async function criteriaFor(client, opportunityId) {
   const { rows } = await client.query(`
     SELECT criterion_id, label, weight, maximum_score
-    FROM rubric_criterion WHERE opportunity_id = $1 ORDER BY criterion_id
+    FROM rubric_criterion WHERE opportunity_id = $1 AND retired_at IS NULL ORDER BY criterion_id
   `, [opportunityId]);
   return rows;
 }
@@ -198,6 +198,7 @@ async function submitApplication(body, identity) {
       ORDER BY a.application_id NULLS LAST, t.team_id LIMIT 1
     `, [identity.sub, teamName, university, opportunityId]);
     if (existing.rows[0]?.application_id) return existing.rows[0].application_id;
+    await client.query('SELECT opportunity_id FROM opportunity WHERE opportunity_id=$1 FOR SHARE', [opportunityId]);
     let teamId = existing.rows[0]?.team_id;
     if (!teamId) {
       const contact = await findOrCreateContact(client, { name: lead, email: identity.email });
@@ -280,8 +281,12 @@ async function lockSubmitted(client, id, expectedReview) {
 async function scoreApplication(id, staffId, body) {
   await transaction(async client => {
     const application = await lockSubmitted(client, id, body.latestReview);
+    await client.query('SELECT opportunity_id FROM opportunity WHERE opportunity_id=$1 FOR SHARE', [application.opportunity_id]);
     const criteria = await criteriaFor(client, application.opportunity_id);
     if (!criteria.length) throw httpError(409, 'Set up the opportunity rubric before reviewing applications.');
+    if (body.rubric !== criteria.map(criterion => criterion.criterion_id).join(',')) {
+      throw httpError(409, 'The scoring rubric changed. Reload the application before scoring.');
+    }
     const scores = criteria.map(criterion => {
       const score = decimal(body['score-' + criterion.criterion_id], 'rubric score', 6);
       if (Number(score) > Number(criterion.maximum_score)) throw httpError(400, 'A score exceeds its rubric maximum.');

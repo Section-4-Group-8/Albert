@@ -10,9 +10,11 @@ first. Then apply `database/site-integration.sql`, `database/admin-visits.sql`,
 `database/staff-invitations.sql`, `database/admin-crm.sql`, `database/university-inquiries.sql`,
 `database/visit-photo-names.sql`, `database/inquiry-submission-protection.sql`,
 `database/university-project-workflow.sql`, `database/audit-logging.sql`,
-`database/university-milestone-editing.sql`, and `database/seed.sql` in that order. On an
-existing database, apply the missing migrations in the same order. Use a login with
-membership in `srca_app_role` for the web server.
+`database/university-milestone-editing.sql`, `database/field-offline.sql`,
+`database/field-edit-delete.sql`, `database/cms-grants.sql`, `database/crm-businesses.sql`,
+`database/crm-projects.sql`, `database/staff-record-management.sql`, and `database/seed.sql`
+in that order. On an existing database, apply the missing migrations before deploying
+the updated app. Use a login with membership in `srca_app_role` for the web server.
 
 Configure these environment variables on the server or in an untracked local
 `.env`.
@@ -33,6 +35,21 @@ own page states.
 
 See [CRM setup](CRM-setup.md) for the protected CRM tab and optional email delivery.
 
+## Staff record and upload management
+
+Admins and editors can open **Manage records** in the staff portal. Open an active
+record to archive it, or choose **Archived and merged** to restore an archived record.
+To merge duplicates, open the duplicate and select the active record to keep. The
+selected record keeps its primary details, and the duplicate remains available in
+its history. Business and project merges transfer visits, CRM photos, and linked
+university opportunities. Visit merges keep the chosen visit in active totals and
+preserve the other visit's revisions, photos, and consent history.
+
+In **Website content → Manage uploads**, admins and editors can replace or withdraw
+a CRM photo across its business and project attachments. Annual reports and governance
+PDFs are saved in an Accountability draft. Review and publish the relevant section
+to make the new document public.
+
 ## University projects
 
 Apply `database/university-project-workflow.sql` as the database owner before
@@ -47,7 +64,10 @@ and queue an email copy of the answers. See [CRM email delivery](CRM-setup.md#em
 for the sender setup. **Earlier university inquiries** lets an admin link an
 existing submission to a problem and carry its proposal into the application queue.
 
-Admins publish open problems. The default rubric scores community need, feasibility,
+Admins publish open problems. **Manage posted problems and scoring rubrics** lets
+admins edit the description and application deadline, close or reopen applications,
+and add, edit, or remove scoring criteria. Existing reviews retain the criteria used
+when they were scored. The default rubric scores community need, feasibility,
 sustainability, and measuring results equally on a 0–5 scale. Existing configured
 rubrics are preserved. Editors and admins can save scores and enter reports.
 An admin approves the application with one funded milestone. Admins can edit its

@@ -60,6 +60,8 @@ function mediaUrl(storageKey) {
   if (visitPhoto) return '/media/visit-photos/' + visitPhoto[1];
   const businessPhoto = typeof storageKey === 'string' && /^business-photo\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(storageKey);
   if (businessPhoto) return '/media/business-photos/' + businessPhoto[1];
+  const accountabilityPdf = typeof storageKey === 'string' && /^accountability-pdf\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(storageKey);
+  if (accountabilityPdf) return '/media/accountability/' + accountabilityPdf[1];
   if (!storageKey || !process.env.SRCA_MEDIA_BASE_URL) return null;
   const parts = storageKey.split('/');
   if (parts.some(part => !part || part === '.' || part === '..' || /[\\\x00-\x1f]/.test(part))) return null;

@@ -255,7 +255,7 @@ async function syncEntry(actor, raw) {
         )).rowCount) {
           throw httpError(400, 'The project and entry type cannot be changed after a visit has been approved.');
         }
-        const { rows: [initiative] } = await db.query('SELECT initiative_kind FROM initiative WHERE initiative_id=$1',[entry.initiative]);
+        const { rows: [initiative] } = await db.query('SELECT initiative_kind FROM initiative WHERE initiative_id=$1 AND crm_archived_at IS NULL',[entry.initiative]);
         if (!initiative || (entry.type === 'business_metrics' && initiative.initiative_kind !== 'business')) {
           throw httpError(400, 'Choose a project or business that matches this entry type.');
         }
@@ -278,7 +278,7 @@ async function syncEntry(actor, raw) {
       const created = await db.query(
         `INSERT INTO field_entry (entry_id,initiative_id,recorder_id,entry_type,recorder_role_at_visit)
          SELECT $1,i.initiative_id,$3,$4,$5 FROM initiative i
-         WHERE i.initiative_id=$2 AND ($4<>'business_metrics' OR i.initiative_kind='business')`,
+         WHERE i.initiative_id=$2 AND i.crm_archived_at IS NULL AND ($4<>'business_metrics' OR i.initiative_kind='business') FOR SHARE OF i`,
         [entry.entry,entry.initiative,actor.staff_id,entry.type,actor.role]
       );
       if (!created.rowCount) throw httpError(400, 'Choose a valid project or business for these metrics.');

@@ -11,6 +11,8 @@ const {
   reviewScores, saveReport, scoreApplication, submitApplication, unconvertedInquiries,
 } = require('./university-data');
 
+const { opportunityManagement, registerOpportunityManagement } = require('./university-opportunities');
+
 const board = '/university-projects';
 const admin = '/admin/university-projects';
 const team = board + '/team';
@@ -112,7 +114,8 @@ function rubricSection(id, item, criteria, scores, req) {
       <label>Reviewer note (optional)<textarea name="note-${h(criterion.criterion_id)}" maxlength="1000" rows="2"></textarea></label>
     </fieldset>`).join('');
     entry = criteria.length ? form(`${admin}/${id}/score`, req.session.csrf,
-      hidden('latestReview', scores.at(-1)?.application_review_id || '0') + '<div class="staff-grid">' + fields + '</div>',
+      hidden('latestReview', scores.at(-1)?.application_review_id || '0') +
+      hidden('rubric', criteria.map(criterion => criterion.criterion_id).join(',')) + '<div class="staff-grid">' + fields + '</div>',
       'Save rubric scores') : '<p>A rubric needs to be configured before staff can score this application.</p>';
   }
   return `<section class="staff-panel staff-stack" aria-labelledby="application-rubric">
@@ -319,6 +322,7 @@ function registerUniversityRoutes(app, { readView, renderPage, layout = readView
       applications(), mayManage ? unconvertedInquiries() : [], mayManage ? allOpportunities() : [],
     ]);
     sendStaff(req, res, 'University Projects', readView('university-project-review')
+      .replace('{{manageProblems}}', () => mayManage ? opportunityManagement(admin) : '')
       .replace('{{openProblemForm}}', () => mayManage ? openProblemForm(req.session.csrf) : '')
       .replace('{{applicationRecords}}', () => applicationList(records, admin))
       .replace('{{earlierInquiries}}', () => earlierInquiries(earlier, projects, req.session.csrf)));
@@ -368,6 +372,7 @@ function registerUniversityRoutes(app, { readView, renderPage, layout = readView
     res.redirect(303, admin + '/' + id);
   });
   app.get(team + '/applications/:id', sessions, signedIn, linkTeam, (req, res) => detail(req, res, false));
+  registerOpportunityManagement(app, admin, sendStaff);
   app.get(admin + '/:id', staffAccess, requirePermission('university.read'), (req, res) => detail(req, res, true));
 
   function staffWrite(action, handler, location) {

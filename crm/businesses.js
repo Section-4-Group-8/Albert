@@ -15,7 +15,7 @@ const project = {
   kind: 'project', label: 'Project', profile: 'project_profile', gallery: 'project_photo', progress: 'progress',
   liveJoin: '',
   liveFields: `(COALESCE(p.crm_published, false) OR EXISTS (
-    SELECT 1 FROM field_entry f WHERE f.initiative_id = i.initiative_id AND f.public_revision_id IS NOT NULL
+    SELECT 1 FROM field_entry f WHERE f.initiative_id = i.initiative_id AND f.public_revision_id IS NOT NULL AND f.field_archived_at IS NULL
   )) AS is_public`,
 };
 
@@ -64,7 +64,7 @@ async function list(type, limit, offset) {
       JOIN entry_revision r ON r.revision_id = f.public_revision_id
       WHERE f.initiative_id = i.initiative_id ORDER BY r.observed_on DESC, f.entry_id LIMIT 1
     ) location ON true
-    WHERE i.initiative_kind = $1 ORDER BY i.name, i.initiative_id LIMIT $2 OFFSET $3`, [type.kind, limit, offset]);
+    WHERE i.initiative_kind = $1 AND i.crm_archived_at IS NULL ORDER BY i.name, i.initiative_id LIMIT $2 OFFSET $3`, [type.kind, limit, offset]);
   return rows;
 }
 
@@ -83,7 +83,7 @@ async function detail(type, id) {
         ON p.photo_key = COALESCE('visit:' || attachment.item_id, 'upload:' || attachment.upload_id)
       WHERE attachment.initiative_id = i.initiative_id
     ) gallery ON true
-    WHERE i.initiative_kind = $1 AND i.initiative_id = $2`, [type.kind, id]);
+    WHERE i.initiative_kind = $1 AND i.initiative_id = $2 AND i.crm_archived_at IS NULL`, [type.kind, id]);
   if (!item) throw httpError(404, `${type.label} not found.`);
   return { ...item, photos: item.photos.map(photoOption).filter(photo => photo.url) };
 }
@@ -98,7 +98,7 @@ async function readUpload(id, publicOnly = false) {
   const { rows: [photo] } = publicOnly
     ? await getPool().query(`SELECT jpeg FROM public_business_photo WHERE upload_id = $1
       UNION ALL SELECT jpeg FROM public_project_photo WHERE upload_id = $1 LIMIT 1`, [id])
-    : await getPool().query('SELECT jpeg FROM business_photo_upload WHERE upload_id = $1', [id]);
+    : await getPool().query('SELECT jpeg FROM business_photo_upload WHERE upload_id = $1 AND withdrawn_at IS NULL', [id]);
   if (!photo) throw httpError(404, 'Photo not found.');
   return photo.jpeg;
 }
@@ -113,8 +113,8 @@ function coordinate(value, label, max) {
 
 function selections(body) {
   const { photos, uploads } = body;
-  if (!Array.isArray(photos) || !Array.isArray(uploads) || uploads.length > 3 || photos.length + uploads.length > 30) {
-    throw httpError(400, 'Attach up to 30 photos in total and upload up to 3 at a time.');
+  if (!Array.isArray(photos) || !Array.isArray(uploads) || uploads.length > 3) {
+    throw httpError(400, 'Upload up to 3 photos at a time.');
   }
   const keys = [...new Set(photos.map(key => {
     if (typeof key !== 'string' || !/^(visit|upload):/.test(key)) throw httpError(400, 'Choose a valid photo.');
@@ -152,11 +152,19 @@ async function save(type, id, body, actorId) {
   return transaction(async client => {
     if (id) {
       const locked = await client.query(`SELECT initiative_id FROM initiative
-        WHERE initiative_id = $1 AND initiative_kind = $2 FOR UPDATE`, [recordId(id), type.kind]);
+        WHERE initiative_id = $1 AND initiative_kind = $2 AND crm_archived_at IS NULL FOR UPDATE`, [recordId(id), type.kind]);
       if (!locked.rowCount) throw httpError(404, `${type.label} not found.`);
       const { rows: [current] } = await client.query(`SELECT crm_revision FROM ${type.profile} WHERE initiative_id = $1`, [id]);
       if ((current?.crm_revision ?? '0') !== body.revision) {
         throw httpError(409, `This ${type.kind} changed. Reopen it before saving.`);
+      }
+    }
+    if (keys.length + uploads.length > 30) {
+      const { rows: [gallery] } = await client.query(`SELECT count(*)::int AS count FROM ${type.gallery}
+        WHERE initiative_id = $1`, [id]);
+      // A merge can leave a gallery above the normal limit. Staff can still edit it.
+      if (keys.length + uploads.length > gallery.count) {
+        throw httpError(400, 'Attach up to 30 photos, or keep the current count for a larger merged gallery.');
       }
     }
     // Validate selected photos in the same transaction as the profile and gallery writes.

@@ -91,6 +91,7 @@ function workspace(req, pages, page, models, library) {
       </form>
       <div class="cms-toolbar-actions">
         <a class="cms-secondary" href="${h(page.url)}" target="_blank" rel="noopener">Open public page</a>
+        ${edit ? '<a class="cms-secondary" href="/admin/content/uploads">Manage uploads</a>' : ''}
         ${edit ? '<button type="button" class="cms-secondary" data-save disabled>Save draft</button>' : ''}
         ${publish ? '<button type="button" class="button" data-publish disabled>Publish drafts</button>' : ''}
       </div>

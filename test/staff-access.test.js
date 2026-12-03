@@ -335,6 +335,26 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
   });
 }
 
+test('record merges, problem edits, and upload changes enforce staff roles and CSRF', async () => {
+  const routes = [
+    ['/admin/records/businesses/1', ['admin', 'editor']],
+    ['/admin/records/projects/1', ['admin', 'editor']],
+    [`/admin/records/visits/${visitId}`, ['admin', 'editor']],
+    ['/admin/records/inquiries/1', ['admin', 'editor']],
+    ['/admin/university-projects/opportunities/1', ['admin']],
+    ['/admin/content/uploads/pdf/annual-reports', ['admin', 'editor']],
+    [`/admin/content/uploads/photos/${photoId}/withdraw`, ['admin', 'editor']],
+  ];
+  for (const [route, permitted] of routes) {
+    assert.equal((await request(route, null, 'POST')).status, 401);
+    for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
+      const rejected = await request(route, actor(role), 'POST');
+      assert.equal(rejected.status, 403);
+      assert.match(await rejected.text(), permitted.includes(role) ? /Reload the form/ : /staff role/);
+    }
+  }
+});
+
 test('CRM university projects table is admin-only and paginates status-filtered applications', async () => {
   for (const role of ['editor','viewer','field_staff']) {
     assert.equal((await request('/admin/crm/api/university-projects', actor(role))).status, 403);

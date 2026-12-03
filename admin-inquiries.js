@@ -21,15 +21,17 @@ async function listOverdue(ownerId) {
       FROM generate_series(1, 7) AS d(n)
       WHERE extract(isodow FROM receipt.received_on + d.n) < 6
     ) due
-    WHERE r.status <> 'closed'
+    WHERE r.status <> 'closed' AND i.crm_archived_at IS NULL
       AND ($1::bigint IS NULL OR r.owner_id = $1)
       AND (now() AT TIME ZONE 'Pacific/Guadalcanal')::date > due.due_on
       AND extract(isodow FROM (now() AT TIME ZONE 'Pacific/Guadalcanal')::date) < 6
       AND NOT EXISTS (
         SELECT 1 FROM public.inquiry_response response
-        WHERE response.inquiry_id = i.inquiry_id
-          AND response.response_kind = 'staff_reply'
-          AND response.sent_at >= i.submitted_at
+        WHERE response.response_kind = 'staff_reply'
+          AND ((response.inquiry_id=i.inquiry_id AND response.sent_at >= i.submitted_at) OR EXISTS (
+            SELECT FROM public.inquiry duplicate
+            WHERE duplicate.inquiry_id=response.inquiry_id AND duplicate.merged_into=i.inquiry_id
+          ))
       )
     ORDER BY i.submitted_at, i.inquiry_id
     LIMIT 100

@@ -44,7 +44,7 @@ INSERT INTO public.rubric_criterion(opportunity_id, label, weight, maximum_score
 SELECT o.opportunity_id, d.label, d.weight, d.maximum_score
 FROM public.opportunity o CROSS JOIN public.default_university_rubric d
 WHERE NOT EXISTS (SELECT FROM public.rubric_criterion c WHERE c.opportunity_id=o.opportunity_id)
-ON CONFLICT (opportunity_id, label) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Publish only approved project titles, the institution, and funded milestone number.
 CREATE OR REPLACE VIEW public.public_funded_university_project AS

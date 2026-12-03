@@ -82,6 +82,7 @@ async function submitPublicApplication(req) {
       );
       return duplicate.application_id;
     }
+    await client.query('SELECT opportunity_id FROM opportunity WHERE opportunity_id=$1 FOR SHARE', [fields.opportunity]);
     const { rows: [project] } = await client.query(
       'SELECT title FROM public_university_opportunity WHERE opportunity_id=$1', [fields.opportunity]
     );

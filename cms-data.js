@@ -1,4 +1,5 @@
 const { getPool } = require('./db');
+const { randomUUID } = require('node:crypto');
 const { httpError, input, recordId, transaction } = require('./site-data');
 const { parseContact } = require('./contact-content');
 const { pageCatalog, resolveSection } = require('./cms-catalog');
@@ -244,4 +245,34 @@ async function unpublish(slug, key, body, staffId) {
     await audit(client, staffId, 'content_unpublished', row.section_id, { version_id: body.published });
   });
 }
-module.exports = { listPages, mediaLibrary, previewChanges, publish, publishPage, readPage, readSection, saveDraft, savePage, unpublish };
+
+async function saveAccountabilityPdf(key, body, pdf, staffId) {
+  if (!['annual-reports', 'governance'].includes(key)) throw httpError(404, 'Document section not found.');
+  return transaction(async client => {
+    const slug = 'accountability';
+    await editor(client, staffId);
+    const model = await resolveSection(client, slug, key);
+    await lockSections(client, slug, [key]);
+    const row = await sectionRow(client, slug, key);
+    const history = row ? await versions(client, row.section_id) : [];
+    unchanged(history, body.latest);
+    const latest = history[0];
+    const assets = await attached(client, latest?.version_id);
+    const replace = body.replace || null;
+    if (replace && !assets.some(item => item.item_id === replace && item.item_type === 'document')) {
+      throw httpError(409, 'That document is no longer attached to the latest draft.');
+    }
+    const title = input(body.title, 'document title', 180);
+    const item = randomUUID();
+    await client.query(`INSERT INTO publication_item (item_id, item_type, storage_key, alt_text,
+      identifiable_people_present, consent_review_complete)
+      VALUES ($1,'document',$2,$3,false,true)`, [item, 'accountability-pdf/' + item, title]);
+    await client.query('INSERT INTO accountability_pdf (item_id, pdf) VALUES ($1,$2)', [item, pdf]);
+    const version = await createDraft(client, model, {
+      latest: body.latest, content: latest?.content ?? '',
+      assets: [...assets.filter(asset => asset.item_id !== replace).map(asset => asset.item_id), item],
+    }, staffId);
+    return { item, version };
+  });
+}
+module.exports = { saveAccountabilityPdf, listPages, mediaLibrary, previewChanges, publish, publishPage, readPage, readSection, saveDraft, savePage, unpublish };

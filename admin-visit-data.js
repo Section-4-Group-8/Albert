@@ -112,7 +112,7 @@ async function visitTotals() {
 
 async function visitOptions() {
   const [initiatives, sites, pillars] = await Promise.all([
-    getPool().query('SELECT initiative_id, initiative_kind, name FROM initiative ORDER BY name'),
+    getPool().query('SELECT initiative_id, initiative_kind, name FROM initiative WHERE crm_archived_at IS NULL ORDER BY name'),
     getPool().query("SELECT site_id, name FROM site WHERE country_code = 'SB' ORDER BY name"),
     getPool().query('SELECT pillar_code, label FROM pillar ORDER BY label'),
   ]);
@@ -121,7 +121,7 @@ async function visitOptions() {
 
 async function getVisit(id, recorderId, includeConsent = false) {
   const { rows: [visit] } = await getPool().query(`
-    SELECT f.entry_id, f.entry_type, f.public_revision_id, i.name AS initiative, s.name AS site,
+    SELECT f.entry_id, f.entry_type, f.public_revision_id, f.field_archived_at, i.name AS initiative, s.name AS site,
       sm.people_served, bm.employees, bm.hours, bm.monthly_revenue, bm.currency_code, bm.reporting_month::text,
            recorder.email_display AS recorder, r.revision_id, r.observed_on::text AS observed_on,
            r.latitude, r.longitude, r.note, review.review_id,
@@ -131,9 +131,10 @@ async function getVisit(id, recorderId, includeConsent = false) {
     ${visitRevision}
     LEFT JOIN service_metrics sm ON sm.revision_id=r.revision_id
     LEFT JOIN business_metrics bm ON bm.revision_id=r.revision_id
-    WHERE f.entry_type IN ${recordedTypes} AND f.field_archived_at IS NULL AND f.entry_id=$1
+    WHERE f.entry_type IN ${recordedTypes} AND f.entry_id=$1
+      AND (f.field_archived_at IS NULL OR $3::boolean)
       AND ($2::bigint IS NULL OR f.recorder_id = $2)
-  `, [id, recorderId]);
+  `, [id, recorderId, includeConsent]);
   if (!visit) throw httpError(404, 'Visit not found.');
   visit.photos = (await getPool().query(`
     SELECT p.item_id, p.alt_text, p.withdrawn_at IS NOT NULL AS withdrawn,
@@ -150,7 +151,7 @@ async function getVisit(id, recorderId, includeConsent = false) {
     `, [visit.photos.map(photo => photo.item_id)]);
     for (const photo of visit.photos) photo.consentRecords = rows.filter(row => row.item_id === photo.item_id);
   }
-  if (includeConsent) visit.conflicts = await listConflicts(visit.entry_id);
+  if (includeConsent && !visit.field_archived_at) visit.conflicts = await listConflicts(visit.entry_id);
   return visit;
 }
 
@@ -295,7 +296,8 @@ async function saveVisit(body, staffId) {
       INSERT INTO field_entry (entry_id, initiative_id, recorder_id, entry_type, recorder_role_at_visit)
       SELECT $1, i.initiative_id, staff.staff_id, 'visit', staff.role
       FROM initiative i CROSS JOIN staff_user staff
-      WHERE i.initiative_id = $2 AND staff.staff_id = $3 AND staff.active AND staff.role <> 'viewer'
+      WHERE i.initiative_id = $2 AND i.crm_archived_at IS NULL AND staff.staff_id = $3 AND staff.active AND staff.role <> 'viewer'
+      FOR SHARE OF i
       ON CONFLICT (entry_id) DO NOTHING
     `, [id, initiativeId, staffId]);
     if (!inserted.rowCount) {

@@ -105,8 +105,12 @@
       ? action('Add inquiry', 'new-inquiry', '') + `<a class="crm-secondary" id="crm-export" href="${apiPath}/inquiries/export">Export CSV</a>`
       : Object.hasOwn(profiles, section) ? action('Add ' + profiles[section].toLowerCase(), 'new-profile', '')
       : section === 'visits' ? '<a class="button" href="/admin/visits/new">Add visit</a>'
-      : section === 'university-projects' ? '<a class="crm-secondary" href="/admin/university-projects">Open university project review</a>'
+      : section === 'university-projects' ? `<a class="crm-secondary" href="/admin/university-projects">Open university project review</a>
+        <a class="crm-secondary" href="/admin/university-projects/opportunities">Manage posted problems</a>`
       : '<a class="crm-secondary" href="/admin/visits">Open visit review</a>';
+    if (['businesses', 'projects', 'visits', 'inquiries'].includes(section)) {
+      node('actions').insertAdjacentHTML('beforeend', `<a class="crm-secondary" href="/admin/records/${section}">Manage records</a>`);
+    }
     buildFilters();
     void loadResults();
   }
@@ -203,7 +207,8 @@
       <td data-label="Visits logged" data-sort-value="${esc(item.visit_count)}">${count(item.visit_count)}</td>
       <td data-label="Last visit">${tableDate(item.last_visit_on) || '—'}</td>
       <td data-label="Website">${item.is_public ? 'Published' : 'Unpublished'}</td>
-      <td data-label="Actions">${action('Edit', 'edit-profile', item.initiative_id)}</td></tr>`));
+      <td data-label="Actions">${action('Edit', 'edit-profile', item.initiative_id)}
+        <a class="crm-secondary" href="/admin/records/${current}/${esc(item.initiative_id)}">Manage</a></td></tr>`));
     }
     if (current === 'university-projects') {
       return table(['Project', 'University', 'Status', 'Milestones', 'Funding', 'Submitted', 'Actions'], entries.map(item => `
@@ -217,7 +222,7 @@
             '<br>Released ' + funding(item.released, item.approved_currency_code)
           : 'Awaiting approval'}</div></td>
         <td data-label="Submitted">${tableDate(item.submitted_on)}</td>
-        <td data-label="Actions"><a class="crm-secondary" href="/admin/university-projects/${esc(item.application_id)}">Open project</a></td></tr>`));
+        <td data-label="Actions"><a class="crm-secondary crm-open-project" href="/admin/university-projects/${esc(item.application_id)}">Open project</a></td></tr>`));
     }
     if (current === 'photos') return photoCards(entries);
     if (current === 'visits') return table(['Record', 'Date', 'Field rep', 'Status', 'Actions'], entries.map(item => `
@@ -288,6 +293,7 @@
 ${item.receipt ? `<details><summary>Original university inquiry</summary>
         <p class="crm-meta">${item.receipt.sent_at ? "Email copy sent" : item.receipt.attempt_count >= 8 ? "Email copy failed" : "Email copy queued"}</p>
         <p class="crm-message">${esc(item.receipt.receipt_text)}</p></details>` : ''}
+      ${inquiryId ? `<p><a href="/admin/records/inquiries/${esc(inquiryId)}">Merge or view merged records</a></p>` : ''}
       ${inquiryId ? `<p><a href="/admin/inquiries/${esc(inquiryId)}/triage">AI classification and staff review</a> · <a href="/admin/inquiries/${esc(inquiryId)}/replies">AI draft replies for staff review</a></p>` : ''}<form id="crm-edit-inquiry"><div class="fields-grid">
         ${owner}${inquiryId ? selectField('status', 'Status', choices.status, item.status) : ''}</div>
         <div data-inquiry-fields class="field-stack"></div>

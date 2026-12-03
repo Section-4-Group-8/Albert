@@ -8,6 +8,7 @@ const { can, requirePermission, visitRecorder } = require('./staff-permissions')
 const invitations = require('./staff-invitations');
 const { logServerError, responseError } = require('./request-errors');
 const { registerCrmRoutes } = require('./crm');
+const { registerStaffRecords } = require('./staff-records');
 const { renderKpis } = require('./admin-kpis');
 const { getPool } = require('./db');
 
@@ -64,6 +65,7 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     [portal, 'Home'], [visitList, 'Visits'],
     ...(can(staff, 'university.read') ? [[portal + '/university-projects', 'University Projects']] : []),
     ...(can(staff, 'office.read') ? [[kpis, 'KPIs']] : []),
+    ...(can(staff, 'records.manage') ? [[portal + '/records', 'Manage records']] : []),
     ...(can(staff, 'crm.manage') ? [[crm, 'CRM']] : []),
     ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
     ...(can(staff, 'staff.manage') ? [[invite, 'Invite user']] : []),
@@ -232,7 +234,9 @@ function visitDetails(req, visit) {
     ...metricFacts(visit),
   ];
   const hasConflict = canReview(req.staff) && visit.conflicts?.length;
-  return `<p><a href="${visitList}">Back to visits</a></p>
+  return `<p><a href="${visitList}">Back to visits</a>
+    ${can(req.staff, 'records.manage') ? ` · <a href="/admin/records/visits/${h(visit.entry_id)}">Manage record</a>` : ''}</p>
+    ${visit.field_archived_at ? '<p class="staff-notice">This visit is archived.</p>' : ''}
     ${hasConflict ? conflictReview(req, visit) : `<section class="staff-panel staff-stack staff-narrow">
       <div class="staff-heading"><h2>Visit details</h2>${badge(visit.status)}</div>
       <dl class="staff-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${h(value)}</dd></div>`).join('')}</dl>
@@ -248,7 +252,7 @@ function visitDetails(req, visit) {
           ${csrf(req)}<button class="button" type="submit">Withdraw photo</button></form>` : ''}
       </div>`).join('')}</div></section>` : ''}
     ${canReview(req.staff) ? '<script src="/field-signature-review.js" defer></script>' : ''}
-    ${canReview(req.staff) ? `<form class="staff-panel staff-stack staff-narrow" method="post" action="${visitList}/${h(visit.entry_id)}/review">
+    ${canReview(req.staff) && !visit.field_archived_at ? `<form class="staff-panel staff-stack staff-narrow" method="post" action="${visitList}/${h(visit.entry_id)}/review">
       <h2>Review visit</h2>${csrf(req)}
       <p>Approval publishes the visit’s public location and eligible photos. Visit notes and consent records stay private.</p>
       <input type="hidden" name="revision_id" value="${h(visit.revision_id)}">
@@ -492,6 +496,7 @@ function registerAdminRoutes(app, layout) {
     res.send(staffPage(layout, req, 'KPIs', renderKpis(totals), kpis,
       '<script src="/admin-kpis.js" defer></script>'));
   });
+  registerStaffRecords(app, (req, res, title, body) => send(req, res, title, body, '/admin/records'));
   registerCrmRoutes(app, crm, (req, res, body, assets) => res.send(staffPage(layout, req, 'CRM', body, crm, assets)));
 }
 
