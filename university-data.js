@@ -1,5 +1,6 @@
 const { getPool } = require('./db');
 const { findOrCreateContact, httpError, input, recordId, transaction } = require('./site-data');
+const { recordAudit } = require('./audit-log');
 
 async function opportunities() {
   const { rows } = await getPool().query(`
@@ -292,6 +293,13 @@ async function recordReview(id, staffId, body) {
         VALUES ($1, $2, $3, $4, $5, $6)
       `, [id, index + 1, milestone.deliverable, milestone.due, milestone.amount, currency]);
     }
+    await recordAudit(client, staffId, 'university_application_reviewed', 'application', id, {
+      decision,
+      approved_amount: approved ? budget : null,
+      currency,
+      rubric_criteria_count: scores.length,
+      milestones_created: milestones.length,
+    });
   });
 }
 
@@ -339,6 +347,8 @@ async function acceptReport(id, milestoneId, staffId, body) {
       WHERE report_id = $1 AND milestone_id = $2 AND accepted_at IS NULL
     `, [reportId, milestoneId, staffId]);
     if (!rowCount) throw httpError(409, 'This report was already accepted or is no longer available.');
+    await recordAudit(client, staffId, 'university_report_accepted', 'progress_report', reportId,
+      { application_id: id, milestone_id: milestoneId });
   });
 }
 
@@ -348,13 +358,16 @@ async function recordRelease(id, milestoneId, staffId, body) {
   if (Number(amount) <= 0) throw httpError(400, 'Enter a release amount greater than zero.');
   await transaction(async client => {
     await lockMilestone(client, id, milestoneId);
-    const { rowCount } = await client.query(`
+    const { rowCount, rows } = await client.query(`
       INSERT INTO funding_release (milestone_id, released_by, amount)
       SELECT $1, $2, $3::numeric
       WHERE (SELECT COALESCE(sum(amount), 0) FROM funding_release WHERE milestone_id = $1) = $4::numeric
         AND EXISTS (SELECT 1 FROM progress_report WHERE milestone_id = $1 AND accepted_at IS NOT NULL)
+      RETURNING release_id
     `, [milestoneId, staffId, amount, expected]);
     if (!rowCount) throw httpError(409, 'Accept the report or reload the updated release balance before continuing.');
+    await recordAudit(client, staffId, 'university_funding_released', 'funding_release', rows[0].release_id,
+      { application_id: id, milestone_id: milestoneId, amount });
   });
 }
 

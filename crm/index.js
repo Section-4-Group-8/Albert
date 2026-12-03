@@ -65,10 +65,15 @@ function registerCrmRoutes(app, route, send) {
   });
   api.get('/inquiries/export', requirePermission('crm.export'), async (req, res) => {
     const items = await inquiries.list(getPool(), req.query);
+    await getPool().query(`INSERT INTO public.audit_event
+      (actor_id, action, resource_type, resource_key, change_detail)
+      VALUES ($1, 'crm_inquiries_exported', 'crm_export', 'csv', $2::jsonb)`,
+    [req.staff.staff_id, { row_count: items.length,
+      filter_keys: Object.keys(req.query).filter(key => key !== 'page').sort() }]);
     res.attachment('srca-inquiries.csv').type('text/csv; charset=utf-8').send('\uFEFF' + inquiries.csv(items));
   });
   api.post('/inquiries', async (req, res) => {
-    const id = await inquiries.create(getPool(), rules.inquiry(req.body), req.body.ownerId);
+    const id = await inquiries.create(getPool(), rules.inquiry(req.body), req.body.ownerId, req.staff);
     res.status(201).json({ id });
   });
   api.get('/inquiries/:id', async (req, res) => {
@@ -79,7 +84,7 @@ function registerCrmRoutes(app, route, send) {
     res.sendStatus(204);
   });
   api.delete('/inquiries/:id', async (req, res) => {
-    await inquiries.archive(getPool(), rules.id(req.params.id));
+    await inquiries.archive(getPool(), rules.id(req.params.id), req.staff);
     res.sendStatus(204);
   });
 
@@ -93,7 +98,7 @@ function registerCrmRoutes(app, route, send) {
   api.delete('/inquiries/:id/notes/:note', note);
   const contact = async (req, res) => {
     await inquiries.changeContact(getPool(), rules.id(req.params.id),
-      req.params.contact ? rules.id(req.params.contact) : null, req.method, req.body);
+      req.params.contact ? rules.id(req.params.contact) : null, req.method, req.body, req.staff);
     res.sendStatus(204);
   };
   api.post('/inquiries/:id/contacts', contact);

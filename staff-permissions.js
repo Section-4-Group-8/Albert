@@ -20,6 +20,7 @@ const permissions = Object.freeze({
   'content.edit': ['admin', 'editor'],
   'content.publish': ['admin', 'editor'],
   'staff.manage': ['admin'],
+  'audit.read': ['admin'],
 });
 
 function can(staff, permission) {
