@@ -18,10 +18,13 @@ const leaders = document.createElementNS(svgNS, 'g');
 geography.append(land, leaders);
 
 const overview = { x: 4426, y: -6955, width: 11700, height: 6700 };
+const extent = {
+  left: overview.x - overview.width / 2, right: overview.x + overview.width / 2,
+  top: overview.y - overview.height / 2, bottom: overview.y + overview.height / 2,
+};
+const minZoom = 0.88;
 let camera = { ...overview, zoom: 1 };
-let minZoom = 1;
 let fitted = true;
-let extent = mapExtent([]);
 let locations = [];
 let selectedId;
 let markers = [];
@@ -65,26 +68,20 @@ function scale() {
   return Math.min(viewport.clientWidth / overview.width, viewport.clientHeight / overview.height) * camera.zoom;
 }
 
-function mapExtent(currentMarkers) {
-  const bounds = { left: overview.x - overview.width / 2, right: overview.x + overview.width / 2,
-    top: overview.y - overview.height / 2, bottom: overview.y + overview.height / 2 };
-  for (const { point } of currentMarkers) {
-    if (!point) continue;
-    bounds.left = Math.min(bounds.left, point.x);
-    bounds.right = Math.max(bounds.right, point.x);
-    bounds.top = Math.min(bounds.top, point.y);
-    bounds.bottom = Math.max(bounds.bottom, point.y);
-  }
-  return bounds;
+function hasCoordinates({ latitude, longitude }) {
+  return Number.isFinite(latitude) && Number.isFinite(longitude);
+}
+
+function mapPoint(location) {
+  if (!hasCoordinates(location)) return null;
+  const point = project(location.latitude, location.longitude);
+  return point.x >= extent.left && point.x <= extent.right && point.y >= extent.top && point.y <= extent.bottom
+    ? point : null;
 }
 
 function fitMap() {
   fitted = true;
-  const baseScale = Math.min(viewport.clientWidth / overview.width, viewport.clientHeight / overview.height);
-  if (!baseScale) return;
-  minZoom = Math.min(1, viewport.clientWidth * .88 / ((extent.right - extent.left) * baseScale),
-    viewport.clientHeight * .88 / ((extent.bottom - extent.top) * baseScale));
-  camera = { x: (extent.left + extent.right) / 2, y: (extent.top + extent.bottom) / 2, zoom: minZoom };
+  camera = { x: overview.x, y: overview.y, zoom: minZoom };
   draw();
 }
 
@@ -217,10 +214,10 @@ function locationRow(location, point) {
   }
   const place = row.insertCell();
   place.textContent = location.place;
-  if (point) {
+  if (hasCoordinates(location)) {
     const coordinates = document.createElement('span');
     coordinates.className = 'map-table-coordinates';
-    coordinates.textContent = `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}`;
+    coordinates.textContent = `${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}${point ? '' : ' (outside map area)'}`;
     place.append(coordinates);
   }
   const description = row.insertCell();
@@ -237,8 +234,7 @@ function updateLocations() {
   list.replaceChildren();
   tableRows.replaceChildren();
   markers = visible.map((location) => {
-    const point = Number.isFinite(location.latitude) && Number.isFinite(location.longitude)
-      ? project(location.latitude, location.longitude) : null;
+    const point = mapPoint(location);
     const item = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
@@ -269,12 +265,13 @@ function updateLocations() {
     }
     return marker;
   });
-  extent = mapExtent(markers);
   const empty = byId('location-table-empty');
   empty.closest('section').hidden = false;
   empty.hidden = visible.length > 0;
   tableRows.closest('.map-table-scroll').hidden = !visible.length;
   status.textContent = visible.length ? `${visible.length} ${visible.length === 1 ? 'location' : 'locations'}` : 'No locations found.';
+  const unmapped = visible.length - pins.childElementCount;
+  if (unmapped) status.textContent += ` (${unmapped} without a map pin)`;
   showLocation(visible.find((location) => location.id === selectedId) || visible[0]);
   fitMap();
 }
