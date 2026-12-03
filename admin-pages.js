@@ -29,6 +29,34 @@ const consentDateFormat = new Intl.DateTimeFormat('en-SB', {
 const consentRoles = { self: 'person shown', guardian: 'parent or guardian', authorized_representative: 'authorized representative' };
 const date = value => dateFormat.format(new Date(value + 'T00:00:00Z'));
 const badge = value => `<span class="staff-status ${h(value)}">${h(visits.visitStatuses[value])}</span>`;
+const auditZones = [
+  ['Pacific/Guadalcanal', 'Solomon Islands'], ['America/Denver', 'US Mountain'],
+  ['America/Los_Angeles', 'US Pacific'], ['America/Chicago', 'US Central'],
+  ['America/New_York', 'US Eastern'], ['UTC', 'UTC'],
+];
+
+function auditDate(value, label) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    throw httpError(400, `Choose a valid ${label} date.`);
+  }
+  const parsed = new Date(value + 'T00:00:00Z');
+  if (!Number.isFinite(+parsed) || parsed.toISOString().slice(0, 10) !== value) {
+    throw httpError(400, `Choose a valid ${label} date.`);
+  }
+  return value;
+}
+
+function auditTimezone(value) {
+  if (value == null || value === '') return 'Pacific/Guadalcanal';
+  if (typeof value !== 'string' || value.length > 80) throw httpError(400, 'Choose a valid time zone.');
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+  } catch {
+    throw httpError(400, 'Choose a valid time zone.');
+  }
+  return value;
+}
 
 function staffPage(layout, req, title, body, tab, assets = '') {
   const staff = req.staff;
@@ -300,28 +328,88 @@ function registerAdminRoutes(app, layout) {
   app.get(invite, staffAccess, requirePermission('staff.manage'), (req, res) =>
     send(req, res, 'Invite user', invitationForm(req), invite));
   app.get(auditLog, staffAccess, requirePermission('audit.read'), async (req, res) => {
-    const { rows } = await getPool().query(`
+    const staffId = req.query.staff === undefined || req.query.staff === '' ? null : req.query.staff;
+    if (staffId !== null && (typeof staffId !== 'string' || !/^[1-9]\d{0,18}$/.test(staffId)
+        || BigInt(staffId) > 9223372036854775807n)) throw httpError(400, 'Choose a valid staff member.');
+    const from = auditDate(req.query.from, 'start');
+    const to = auditDate(req.query.to, 'end');
+    if (from && to && from > to) throw httpError(400, 'The start date must be on or before the end date.');
+    const timezone = auditTimezone(req.query.timezone);
+    const beforeTime = req.query.beforeTime;
+    const beforeId = req.query.before;
+    let cursorTime = null;
+    if (beforeTime !== undefined || beforeId !== undefined) {
+      if (typeof beforeTime !== 'string' || typeof beforeId !== 'string'
+          || !/^[1-9]\d{0,18}$/.test(beforeId) || BigInt(beforeId) > 9223372036854775807n
+          || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(beforeTime)
+          || !Number.isFinite(Date.parse(beforeTime))) throw httpError(400, 'The audit page cursor is invalid.');
+      cursorTime = new Date(beforeTime);
+    }
+
+    const values = [];
+    const clauses = [];
+    const bind = value => { values.push(value); return '$' + values.length; };
+    if (staffId) clauses.push(`e.actor_id = ${bind(staffId)}::bigint`);
+    if (from) clauses.push(`e.occurred_at >= (${bind(from)}::date::timestamp AT TIME ZONE ${bind(timezone)})`);
+    if (to) clauses.push(`e.occurred_at < ((${bind(to)}::date + 1)::timestamp AT TIME ZONE ${bind(timezone)})`);
+    if (cursorTime) clauses.push(`(e.occurred_at, e.event_id) < (${bind(cursorTime)}::timestamptz, ${bind(beforeId)}::bigint)`);
+    const { rows: allEvents } = await getPool().query(`
       SELECT e.event_id, e.occurred_at, e.action, e.resource_type, e.resource_key,
         e.change_detail, s.email_display AS actor
-      FROM public.audit_event e
-      JOIN public.staff_user s ON s.staff_id = e.actor_id
-      ORDER BY e.occurred_at DESC, e.event_id DESC
-      LIMIT 200
+      FROM public.audit_event e JOIN public.staff_user s ON s.staff_id = e.actor_id
+      ${clauses.length ? 'WHERE ' + clauses.join(' AND ') : ''}
+      ORDER BY e.occurred_at DESC, e.event_id DESC LIMIT 201
+    `, values);
+    const more = allEvents.length > 200;
+    const events = allEvents.slice(0, 200);
+    const staffResult = await getPool().query(`
+      SELECT s.staff_id, s.email_display
+      FROM public.staff_user s
+      WHERE EXISTS (SELECT FROM public.audit_event e WHERE e.actor_id = s.staff_id)
+      ORDER BY s.email_display, s.staff_id
     `);
-    const rowsHtml = rows.map(event => `<tr>
-      <td><time datetime="${h(event.occurred_at.toISOString())}">${h(new Intl.DateTimeFormat('en-SB', {
-        dateStyle: 'medium', timeStyle: 'short', timeZone: 'Pacific/Guadalcanal',
-      }).format(event.occurred_at))}</time></td>
+    const timezoneOptions = [...auditZones];
+    if (!timezoneOptions.some(([zone]) => zone === timezone)) timezoneOptions.unshift([timezone, timezone]);
+    const staffOptions = staffResult.rows.map(person => `<option value="${h(person.staff_id)}"${String(person.staff_id) === staffId ? ' selected' : ''}>${h(person.email_display)}</option>`).join('');
+    const timeFormat = new Intl.DateTimeFormat('en', {
+      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+      timeZoneName: 'short', timeZone: timezone,
+    });
+    const rowsHtml = events.map(event => `<tr>
+      <td><time datetime="${h(event.occurred_at.toISOString())}" data-audit-time>${h(timeFormat.format(event.occurred_at))}</time></td>
       <td>${h(event.actor)}</td><td>${h(event.action)}</td>
       <td>${h(event.resource_type)} · ${h(event.resource_key)}</td>
       <td>${event.change_detail ? `<code>${h(JSON.stringify(event.change_detail))}</code>` : '—'}</td>
     </tr>`).join('');
-    const body = rows.length ? `<p>Showing the 200 most recent staff actions. Audit entries avoid copying inquiry messages, note text, or photo data.</p>
-      <div class="staff-table" tabindex="0" role="region" aria-label="Recent audit events"><table>
-      <thead><tr><th scope="col">Time (Solomon Islands)</th><th scope="col">Staff member</th>
+    const query = new URLSearchParams();
+    if (staffId) query.set('staff', staffId);
+    if (from) query.set('from', from);
+    if (to) query.set('to', to);
+    query.set('timezone', timezone);
+    if (more && events.length) {
+      const last = events.at(-1);
+      query.set('beforeTime', last.occurred_at.toISOString());
+      query.set('before', String(last.event_id));
+    }
+    const timezoneMarkup = timezoneOptions.map(([zone, label]) =>
+      `<option value="${h(zone)}"${zone === timezone ? ' selected' : ''}>${h(label)}</option>`).join('');
+    const table = events.length ? `<div class="staff-table" tabindex="0" role="region" aria-label="Audit events"><table>
+      <thead><tr><th scope="col">Time</th><th scope="col">Staff member</th>
       <th scope="col">Action</th><th scope="col">Record</th><th scope="col">Change details</th></tr></thead>
-      <tbody>${rowsHtml}</tbody></table></div>` : '<p>No audit events have been recorded yet.</p>';
-    send(req, res, 'Audit log', body, auditLog);
+      <tbody>${rowsHtml}</tbody></table></div>` : '<p>No audit events match those filters.</p>';
+    const moreLink = more && events.length ? `<p><a class="button" href="${auditLog}?${h(query.toString())}">Show more records</a></p>` : '';
+    const body = `<p>Filter staff actions by person or date. Audit entries avoid copying inquiry messages, note text, or photo data.</p>
+      <form class="staff-actions" action="${auditLog}" method="get">
+        <div class="staff-field"><label for="audit-staff">Staff member</label><select id="audit-staff" name="staff">
+          <option value="">All staff</option>${staffOptions}</select></div>
+        <div class="staff-field"><label for="audit-from">From</label><input id="audit-from" name="from" type="date" value="${h(from || '')}"></div>
+        <div class="staff-field"><label for="audit-to">To</label><input id="audit-to" name="to" type="date" value="${h(to || '')}"></div>
+        <div class="staff-field"><label for="audit-timezone">Display time in</label>
+          <select id="audit-timezone" name="timezone" data-audit-timezone data-device-default="${req.query.timezone === undefined ? 'true' : 'false'}">${timezoneMarkup}</select></div>
+        <button class="button" type="submit">Apply filters</button><a href="${auditLog}">Clear filters</a>
+      </form>
+      <p id="audit-timezone-note" aria-live="polite"></p>${table}${moreLink}`;
+    res.send(staffPage(layout, req, 'Audit log', body, auditLog, '<script src="/admin-audit-log.js" defer></script>'));
   });
   app.post(invite, staffAccess, requirePermission('staff.manage'), checkCsrf, async (req, res) => {
     try {
