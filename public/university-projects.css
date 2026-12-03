@@ -36,7 +36,22 @@
 .project-form fieldset { min-width: 0; padding: 12px; margin-bottom: 12px; }
 .project-form fieldset > label + label { margin-top: 8px; }
 .project-form button:disabled { opacity: .6; cursor: default; }
-.project-milestones { display: grid; gap: 16px; padding-inline-start: 24px; }
+.project-milestones, .project-records { display: grid; gap: 16px; }
+.project-records .project-record { margin-top: 0; }
+.project-funded { margin-top: 40px; }
+.project-funded h4 { font: 700 1.25rem/1.25 var(--font-body); }
+.project-funding { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 0; }
+.project-funding dt { font-weight: 700; }
+.project-funding dd { margin: 0; }
+.project-disclosure > summary { cursor: pointer; font-weight: 700; color: var(--ocean); }
+.project-disclosure[open] > summary { margin-bottom: 12px; }
+.project-disclosure p + p, .project-prose p + p { margin-top: .75em; }
+.project-milestones :is(p, details), .project-prose, .project-disclosure { overflow-wrap: anywhere; }
+.project-currency { max-width: 12rem; }
+.project-name { max-width: 35rem; }
+.project-form .project-criterion { display: grid; align-content: start; min-width: 0; border: 1px solid #a9b6be; border-radius: var(--radius); }
+.project-criterion legend, .project-budget { font-weight: 700; }
+.staff-panel .project-form { padding: 0; }
 @media (max-width: 760px) {
   .project-grid { grid-template-columns: 1fr; }
 }

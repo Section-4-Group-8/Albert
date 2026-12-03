@@ -18,8 +18,9 @@ function startMail(getPool, env) {
     return transaction(getPool(), async db => {
       const { rows } = await db.query(
         `SELECT o.*, u.role AS owner_role, (u.active AND r.owner_id=o.owner_id AND u.email_normalized=o.recipient) AS owner_is_current
-         FROM public.crm_email_outbox o JOIN public.inquiry i USING(inquiry_id)
-         JOIN public.crm_record r USING(crm_record_id) LEFT JOIN public.staff_user u ON u.staff_id=o.owner_id
+         FROM public.crm_email_outbox o LEFT JOIN public.inquiry i USING(inquiry_id)
+         LEFT JOIN public.crm_record r ON i.crm_record_id=r.crm_record_id
+         LEFT JOIN public.staff_user u ON u.staff_id=o.owner_id
          WHERE o.sent_at IS NULL AND o.cancelled_at IS NULL AND o.attempt_count < 8
            AND (i.crm_archived_at IS NULL OR o.receipt_text IS NOT NULL) AND o.next_attempt_at <= now()
          ORDER BY o.next_attempt_at,o.email_id LIMIT 1 FOR UPDATE OF o SKIP LOCKED`
@@ -31,7 +32,8 @@ function startMail(getPool, env) {
         return true;
       }
       const acknowledgement = item.kind === 'acknowledgment';
-      const subject = item.receipt_text ? 'Your SRCA university project inquiry'
+      const subject = item.application_id ? 'Your SRCA university project application'
+        : item.receipt_text ? 'Your SRCA university project inquiry'
         : acknowledgement ? 'SRCA received your inquiry' : 'An SRCA inquiry was assigned to you';
       const canOpenCrm = !acknowledgement && item.owner_role === 'admin';
       const body = acknowledgement
@@ -58,7 +60,7 @@ function startMail(getPool, env) {
         return true;
       }
       await db.query('UPDATE public.crm_email_outbox SET sent_at=now() WHERE email_id=$1', [item.email_id]);
-      if (acknowledgement) {
+      if (acknowledgement && item.inquiry_id) {
         await db.query(
           "INSERT INTO public.inquiry_response (inquiry_id,response_kind,sent_at) VALUES ($1,'acknowledgment',now())",
           [item.inquiry_id]

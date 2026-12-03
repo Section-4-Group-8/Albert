@@ -30,7 +30,8 @@ properties are not trusted.
 | `/admin` overdue inquiries | Up to 100 overdue inquiries | Up to 100 assigned overdue inquiries | Denied | Denied |
 | `/admin/crm` and CRM CSV export (including overdue status filter) | Yes | Denied | Denied | Denied |
 | `/admin/university-projects` and application details | Read | Read | Read | Denied |
-| University review / budget decision / report acceptance / funding record | Yes | Denied | Denied | Denied |
+| University rubric scoring and progress report entry | Yes | Yes | Denied | Denied |
+| Publish open problems, import earlier inquiries, decide applications, accept reports, and record funding | Yes | Denied | Denied | Denied |
 
 Editors can review visits and withdraw photos. They can see consent records
 needed for that review, as admins do. Viewers cannot view those consent records

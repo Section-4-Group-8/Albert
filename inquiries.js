@@ -88,12 +88,16 @@ function universityReceipt(details) {
   ].join('\n');
 }
 
-async function submitPublicInquiry(req, options) {
+function checkPublicFormOrigin(req) {
   const origin = req.get('Origin');
   const expected = process.env.SRCA_SITE_ORIGIN || req.protocol + '://' + req.get('Host');
   if (req.get('Sec-Fetch-Site') === 'cross-site' || (origin && origin !== expected)) {
     throw httpError(403, 'Submit the inquiry from the SRCA website.');
   }
+}
+
+async function submitPublicInquiry(req, options) {
+  checkPublicFormOrigin(req);
   await saveInquiry(req.body ?? {}, req.ip, options);
 }
 
@@ -216,4 +220,4 @@ async function saveInquiry(body, ip, { universityProject = false } = {}) {
   });
 }
 
-module.exports = { renderInquiry, renderUniversityInquiry, saveInquiry, submitPublicInquiry, universityInquiryPath };
+module.exports = { checkPublicFormOrigin, renderInquiry, renderUniversityInquiry, saveInquiry, submitPublicInquiry, universityInquiryPath };

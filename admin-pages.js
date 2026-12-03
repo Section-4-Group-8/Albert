@@ -32,6 +32,7 @@ function staffPage(layout, req, title, body, tab, assets = '') {
   const staff = req.staff;
   const tabs = staff ? [
     [portal, 'Home'], [visitList, 'Visits'],
+    ...(can(staff, 'university.read') ? [[portal + '/university-projects', 'University Projects']] : []),
     ...(can(staff, 'office.read') ? [[kpis, 'KPIs']] : []),
     ...(can(staff, 'crm.manage') ? [[crm, 'CRM']] : []),
     ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
@@ -290,8 +291,7 @@ function registerAdminRoutes(app, layout) {
       <p><a href="${visitList}?status=pending">View all ${ownOnly(req.staff) ? 'my ' : ''}pending visits</a></p>
       ${pending.length ? visitTable(pending, 'Pending visits') : '<p>No visits are awaiting review.</p>'}
       ${showInquiries ? `<section class="staff-stack"><div class="staff-heading"><h2>Inquiries needing a response</h2>${can(req.staff, 'crm.manage') ? `<a href="${crm}?status=overdue">View overdue inquiries in CRM</a>` : ''}</div>
-        <p>Flagged when five full business days have passed without a staff reply.</p>${overdue}</section>` : ''}
-      ${can(req.staff, 'university.read') ? '<p><a href="/admin/university-projects">University projects</a></p>' : ''}`, portal);
+        <p>Flagged when five full business days have passed without a staff reply.</p>${overdue}</section>` : ''}`, portal);
   });
   app.get(portal + '/inquiries', (_req, res) => res.redirect(portal));
   app.get(invite, staffAccess, requirePermission('staff.manage'), (req, res) =>

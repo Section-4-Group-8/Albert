@@ -225,7 +225,7 @@ registerFieldApp(app, { readView, layout });
 registerCmsRoutes(app, layout, renderCmsPage);
 registerAiTriage(app, layout);
 registerAiReplyRoutes(app, layout);
-registerUniversityRoutes(app, { readView, renderPage });
+registerUniversityRoutes(app, { readView, renderPage, layout });
 
 app.use((_req, _res, next) => next(httpError(404, 'Page not found.')));
 

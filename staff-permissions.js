@@ -11,6 +11,7 @@ const permissions = Object.freeze({
   'office.read': ['admin', 'editor', 'viewer'],
   'inquiries.read': ['admin', 'editor'],
   'university.read': ['admin', 'editor', 'viewer'],
+  'university.review': ['admin', 'editor'],
   // These actions approve budgets / record funding, so retain admin-only access.
   'university.manage': ['admin'],
   'crm.manage': ['admin'],

@@ -7,8 +7,9 @@ Express site for Solomon Rise & Care Association. Run `npm start` and open
 
 Run the SQL as the database owner. For a new database, apply `database/schema.sql`
 first. Then apply `database/site-integration.sql`, `database/admin-visits.sql`,
-`database/staff-invitations.sql`, `database/admin-crm.sql`, `database/university-inquiries.sql`, `database/visit-photo-names.sql`,
-and `database/seed.sql` in that order. On an
+`database/staff-invitations.sql`, `database/admin-crm.sql`, `database/university-inquiries.sql`,
+`database/visit-photo-names.sql`, `database/inquiry-submission-protection.sql`,
+`database/university-project-workflow.sql`, and `database/seed.sql` in that order. On an
 existing database, apply the missing migrations in the same order. Use a login with
 membership in `srca_app_role` for the web server.
 
@@ -31,13 +32,28 @@ own page states.
 
 See [CRM setup](CRM-setup.md) for the protected CRM tab and optional email delivery.
 
-## University project inquiries
+## University projects
 
-Visitors select **Apply** on the public university board and submit an inquiry at
-`/university-projects/apply`. The form accepts a specific open project or a general
-inquiry. Each submission appears in **Admin → CRM** under **University** and
-queues an email copy of the answers. See [CRM email delivery](CRM-setup.md#email-delivery)
-for the configuration. Applicants can submit the form without signing in.
+Apply `database/university-project-workflow.sql` as the database owner before
+deploying code with the new University Projects tab. It depends on
+`site-integration.sql`, `admin-crm.sql`, `university-inquiries.sql`, and
+`inquiry-submission-protection.sql`.
+
+Teams choose an open problem and submit an application without signing in at
+`/university-projects/apply`. Applications appear in **Admin → University Projects**
+and queue an email copy of the answers. See [CRM email delivery](CRM-setup.md#email-delivery)
+for the sender setup. **Earlier university inquiries** lets an admin link an
+existing submission to a problem and carry its proposal into the application queue.
+
+Admins publish open problems. The default rubric scores community need, feasibility,
+sustainability, and measuring results equally on a 0–5 scale. Existing configured
+rubrics are preserved. Editors and admins can save scores and enter reports.
+An admin approves the application and budgets three milestones, accepts each
+report, and records money paid. A project appears in **Open problems** under
+**Funded university projects** when a milestone report is accepted and a payment is recorded for that milestone.
+The public card shows the approved project name, open problem, university, and
+latest funded milestone. Staff record completed payments in the
+portal after paying the team.
 
 ## Existing university team accounts
 
@@ -55,10 +71,10 @@ Cognito callbacks use `http://localhost`, with the same port as `SRCA_SITE_ORIGI
 | `COGNITO_CLIENT_SECRET` | Set only if the app client has a secret. |
 | `SRCA_SESSION_SECRET` | A shared random secret of at least 32 characters. Use the same value across app instances. |
 
-Existing teams sign in with a verified email. Each team is linked to its lead's
-Cognito subject in `student_team_identity`. For existing teams, an operator must
-associate the verified Cognito subject with the correct team ID before the lead
-can see the team's records. University project administration uses the staff login.
+Team leads sign in with the verified email they used on the application. The app
+links the verified account to the team in `student_team_identity` so its lead can
+submit milestone reports. Existing team account links are preserved. University
+project administration uses the staff login.
 Admins, editors, and viewers can read applications and reports; decisions,
 budget approvals, report acceptance, and funding records require `admin`.
 

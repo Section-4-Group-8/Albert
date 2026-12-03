@@ -78,14 +78,21 @@ require.cache[require.resolve('../university-data')] = { exports: {
       status: applicationStatus, proposal: 'Test proposal', approved_funding_total: '100', approved_currency_code: 'SBD' }] : [];
   },
   async opportunities() { return [{ opportunity_id: '7', title: 'Test water project', problem: 'Test problem' }]; },
-  async milestonesFor() { return [{ milestone_id: '1', deliverable: 'Test milestone', report_id: '1',
+  async milestonesFor() { return [{ milestone_id: '1', milestone_number: 1, deliverable: 'Test milestone', report_id: '1',
     accepted_at: null, body: 'Test report', planned_amount: '100', released: '0', currency_code: 'SBD' }]; },
-  async reviewScores() { return []; },
+  async fundedProjects() { return []; },
+  async linkApplicantTeams() {},
+  async unconvertedInquiries() { return []; },
+  async allOpportunities() { return []; },
+  async createOpportunity() { calls.push(['university-publish']); },
+  async importInquiry() { calls.push(['university-import']); return '1'; },
+  async scoreApplication() { calls.push(['university-score']); },
+  async reviewScores() { return [{ application_review_id: '1', label:'Feasibility', weight: '1', score: '4', maximum_score: '5' }]; },
   async criteriaFor() { return [{ criterion_id: '1', label: 'Feasibility', maximum_score: '5', weight: '1' }]; },
   async recordReview() { calls.push(['university-review']); },
   async acceptReport() { calls.push(['university-accept']); },
   async recordRelease() { calls.push(['university-release']); },
-  async saveReport() { throw new Error('Applicant writes are outside this staff test.'); },
+  async saveReport() { calls.push(['university-report']); },
   async submitApplication() { throw new Error('Applicant writes are outside this staff test.'); },
 } };
 const { can, requirePermission, visitRecorder } = require('../staff-permissions');
@@ -177,13 +184,13 @@ async function request(url, person, method = 'GET', body = {}) {
   }, ...(method === 'POST' ? { body: new URLSearchParams(body) } : {}) });
 }
 
-test('public university Apply opens a preselected inquiry form without a session', async () => {
+test('public university Apply opens a preselected project application without a session', async () => {
   const board = await request('/university-projects');
   assert.equal(board.status, 200);
   const html = await board.text();
   assert.match(html, /href="\/university-projects\/apply">Apply<\/a>/);
   assert.match(html, /href="\/university-projects\/apply\?opportunity=7"/);
-  assert.doesNotMatch(html, /href="\/university-projects\/team/);
+  assert.doesNotMatch(html, /href="\/university-projects\/team[^"]*">Apply/);
   const form = await request('/university-projects/apply?opportunity=7');
   assert.equal(form.status, 200);
   assert.match(form.headers.get('cache-control'), /no-store/);
@@ -282,6 +289,10 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
       ['/admin/visits', role !== 'viewer', 'create'],
       [`/admin/visits/${visitId}/review`, ['admin', 'editor'].includes(role), 'review'],
       [`/admin/visits/${visitId}/photos/${photoId}/withdraw`, ['admin', 'editor'].includes(role), 'withdraw'],
+      ['/admin/university-projects/opportunities', role === 'admin', 'university-publish'],
+      ['/admin/university-projects/inquiries/1/import', role === 'admin', 'university-import'],
+      ['/admin/university-projects/1/score', ['admin', 'editor'].includes(role), 'university-score'],
+      ['/admin/university-projects/1/milestones/1/report', ['admin', 'editor'].includes(role), 'university-report'],
       ['/admin/university-projects/1/review', role === 'admin', 'university-review'],
       ['/admin/university-projects/1/milestones/1/accept', role === 'admin', 'university-accept'],
       ['/admin/university-projects/1/milestones/1/release', role === 'admin', 'university-release'],
@@ -304,8 +315,11 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
       const response = await request('/admin/university-projects/1', who);
       assert.equal(response.status, role === 'field_staff' ? 403 : 200);
       const html = await response.text();
-      if (role === 'admin') assert.match(html, /<form/);
-      else assert.doesNotMatch(html, /<form/);
+      assert.equal(html.includes('action="/admin/university-projects/1/score"'),
+        status === 'submitted' && ['admin', 'editor'].includes(role));
+      assert.equal(html.includes('action="/admin/university-projects/1/review"'), status === 'submitted' && role === 'admin');
+      assert.equal(html.includes('action="/admin/university-projects/1/milestones/1/accept"'), status === 'approved' && role === 'admin');
+      if (role !== 'field_staff') assert.match(html, /aria-current="page">University Projects/);
     }
     applicationStatus = 'submitted';
   });

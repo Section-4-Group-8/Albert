@@ -18,16 +18,15 @@ to log visits in the field app.
 
 ## Email delivery
 
-Before deploying the university inquiry form, apply `database/university-inquiries.sql`
-as the database owner after `database/admin-crm.sql`.
+For the university application form, follow the [university project database setup](README.md#university-projects).
 
 Set `CRM_MAIL_FROM` to a sender verified in Amazon SES and grant the Elastic
 Beanstalk instance role `ses:SendEmail` permission for that identity. Set `AWS_REGION` to the sender's SES region and use
 `SRCA_SITE_ORIGIN` for the staff portal link. The SES account needs production
 access in that region to deliver to ordinary applicant email addresses.
 
-University project inquiries queue a copy of the submitted answers in the same
-transaction that saves the inquiry. The mail worker sends queued copies once
+University project applications queue a copy of the submitted answers in the same
+transaction that saves the application. The mail worker sends queued copies once
 configured. This receipt is separate from a staff reply.
 
 When configured, new public inquiries queue acknowledgments and notify the
