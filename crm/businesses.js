@@ -5,22 +5,39 @@ const { validVisitJpeg } = require('../admin-visit-data');
 const { photoName } = require('../visit-photo-data');
 const { date, uuid } = require('./rules');
 
-const businessFields = `i.initiative_id, i.name, b.started_on::text, b.description, b.sustainability_progress,
-  b.map_place, b.map_latitude, b.map_longitude, COALESCE(b.crm_published, false) AS crm_published,
-  COALESCE(b.crm_revision, 0) AS revision, live.initiative_id IS NOT NULL AS is_public,
-  live.employees, live.reporting_month::text`;
-const businessTables = `FROM initiative i LEFT JOIN business_profile b USING (initiative_id)
-  LEFT JOIN public_business_profile live USING (initiative_id)`;
+const business = {
+  kind: 'business', label: 'Business', profile: 'business_profile', gallery: 'business_photo',
+  progress: 'sustainability_progress',
+  liveJoin: 'LEFT JOIN public_business_profile live USING (initiative_id)',
+  liveFields: 'live.initiative_id IS NOT NULL AS is_public, live.employees, live.reporting_month::text',
+};
+const project = {
+  kind: 'project', label: 'Project', profile: 'project_profile', gallery: 'project_photo', progress: 'progress',
+  liveJoin: '',
+  liveFields: `(COALESCE(p.crm_published, false) OR EXISTS (
+    SELECT 1 FROM field_entry f WHERE f.initiative_id = i.initiative_id AND f.public_revision_id IS NOT NULL
+  )) AS is_public`,
+};
 
-async function list(limit, offset) {
-  const { rows } = await getPool().query(`SELECT ${businessFields}, COALESCE(b.map_place, location.place) AS location
-    ${businessTables}
+function profileFields(type) {
+  return `i.initiative_id, i.name, p.started_on::text, p.description, p.${type.progress},
+    p.map_place, p.map_latitude, p.map_longitude, COALESCE(p.crm_published, false) AS crm_published,
+    COALESCE(p.crm_revision, 0) AS revision, ${type.liveFields}`;
+}
+
+function profileTables(type) {
+  return `FROM initiative i LEFT JOIN ${type.profile} p USING (initiative_id) ${type.liveJoin}`;
+}
+
+async function list(type, limit, offset) {
+  const { rows } = await getPool().query(`SELECT ${profileFields(type)}, COALESCE(p.map_place, location.place) AS location
+    ${profileTables(type)}
     LEFT JOIN LATERAL (
       SELECT m.place FROM field_entry f JOIN public_impact_locations m ON m.id = f.entry_id
       JOIN entry_revision r ON r.revision_id = f.public_revision_id
       WHERE f.initiative_id = i.initiative_id ORDER BY r.observed_on DESC, f.entry_id LIMIT 1
     ) location ON true
-    WHERE i.initiative_kind = 'business' ORDER BY i.name, i.initiative_id LIMIT $1 OFFSET $2`, [limit, offset]);
+    WHERE i.initiative_kind = $1 ORDER BY i.name, i.initiative_id LIMIT $2 OFFSET $3`, [type.kind, limit, offset]);
   return rows;
 }
 
@@ -29,19 +46,19 @@ function photoOption(row) {
   return { key: row.photo_key, name: row.photo_name, alt: row.alt_text, url };
 }
 
-async function detail(id) {
-  const { rows: [business] } = await getPool().query(`SELECT ${businessFields},
-    COALESCE(gallery.photos, '[]'::json) AS photos ${businessTables}
+async function detail(type, id) {
+  const { rows: [item] } = await getPool().query(`SELECT ${profileFields(type)},
+    COALESCE(gallery.photos, '[]'::json) AS photos ${profileTables(type)}
     LEFT JOIN LATERAL (
       SELECT json_agg(json_build_object('photo_key', p.photo_key, 'upload_id', p.upload_id,
-        'photo_name', p.photo_name, 'alt_text', p.alt_text, 'storage_key', p.storage_key) ORDER BY bph.position) AS photos
-      FROM business_photo bph JOIN business_photo_library p
-        ON p.photo_key = COALESCE('visit:' || bph.item_id, 'upload:' || bph.upload_id)
-      WHERE bph.initiative_id = i.initiative_id
+        'photo_name', p.photo_name, 'alt_text', p.alt_text, 'storage_key', p.storage_key) ORDER BY attachment.position) AS photos
+      FROM ${type.gallery} attachment JOIN business_photo_library p
+        ON p.photo_key = COALESCE('visit:' || attachment.item_id, 'upload:' || attachment.upload_id)
+      WHERE attachment.initiative_id = i.initiative_id
     ) gallery ON true
-    WHERE i.initiative_kind = 'business' AND i.initiative_id = $1`, [id]);
-  if (!business) throw httpError(404, 'Business not found.');
-  return { ...business, photos: business.photos.map(photoOption).filter(photo => photo.url) };
+    WHERE i.initiative_kind = $1 AND i.initiative_id = $2`, [type.kind, id]);
+  if (!item) throw httpError(404, `${type.label} not found.`);
+  return { ...item, photos: item.photos.map(photoOption).filter(photo => photo.url) };
 }
 
 async function library(limit, offset) {
@@ -52,7 +69,8 @@ async function library(limit, offset) {
 
 async function readUpload(id, publicOnly = false) {
   const { rows: [photo] } = publicOnly
-    ? await getPool().query('SELECT jpeg FROM public_business_photo WHERE upload_id = $1 LIMIT 1', [id])
+    ? await getPool().query(`SELECT jpeg FROM public_business_photo WHERE upload_id = $1
+      UNION ALL SELECT jpeg FROM public_project_photo WHERE upload_id = $1 LIMIT 1`, [id])
     : await getPool().query('SELECT jpeg FROM business_photo_upload WHERE upload_id = $1', [id]);
   if (!photo) throw httpError(404, 'Photo not found.');
   return photo.jpeg;
@@ -88,65 +106,76 @@ function selections(body) {
   }) };
 }
 
-async function save(id, body, actorId) {
-  const name = input(body.name, 'business name', 160);
+async function save(type, id, body, actorId) {
+  const name = input(body.name, `${type.kind} name`, 160);
   const started = date(body.started_on);
-  const description = input(body.description, 'business description', 6000);
-  const progress = input(body.sustainability_progress, 'sustainability progress', 6000, false);
+  const description = input(body.description, `${type.kind} description`, 6000);
+  const progress = input(body[type.progress], type.progress.replace('_', ' '), 6000, false);
   const place = input(body.map_place, 'map location', 180, false);
   const latitude = coordinate(body.map_latitude, 'latitude', 90);
   const longitude = coordinate(body.map_longitude, 'longitude', 180);
   if ((place || latitude || longitude) && (!place || latitude === null || longitude === null)) {
     throw httpError(400, 'Enter a location name and both coordinates for a map pin.');
   }
-  if (typeof body.crm_published !== 'boolean') throw httpError(400, 'Choose the business publication setting.');
+  if (typeof body.crm_published !== 'boolean') throw httpError(400, `Choose the ${type.kind} publication setting.`);
+  if (type === project && body.crm_published && !place) {
+    throw httpError(400, 'Enter a location name and both coordinates to publish this project on the Impact Map.');
+  }
   const { keys, uploads } = selections(body);
   return transaction(async client => {
     if (id) {
       const locked = await client.query(`SELECT initiative_id FROM initiative
-        WHERE initiative_id = $1 AND initiative_kind = 'business' FOR UPDATE`, [recordId(id)]);
-      if (!locked.rowCount) throw httpError(404, 'Business not found.');
-      const { rows: [current] } = await client.query('SELECT crm_revision FROM business_profile WHERE initiative_id = $1', [id]);
+        WHERE initiative_id = $1 AND initiative_kind = $2 FOR UPDATE`, [recordId(id), type.kind]);
+      if (!locked.rowCount) throw httpError(404, `${type.label} not found.`);
+      const { rows: [current] } = await client.query(`SELECT crm_revision FROM ${type.profile} WHERE initiative_id = $1`, [id]);
       if ((current?.crm_revision ?? '0') !== body.revision) {
-        throw httpError(409, 'This business changed. Reopen it before saving.');
+        throw httpError(409, `This ${type.kind} changed. Reopen it before saving.`);
       }
     }
-    // Validate selected photos in the same transaction as the business and gallery writes.
+    // Validate selected photos in the same transaction as the profile and gallery writes.
     const { rows: available } = await client.query(`SELECT photo_key, item_id, upload_id, storage_key
       FROM business_photo_library WHERE photo_key = ANY($1::text[])`, [keys]);
     const byKey = new Map(available.filter(photo => photo.upload_id || mediaUrl(photo.storage_key))
       .map(photo => [photo.photo_key, photo]));
-    if (byKey.size !== keys.length) throw httpError(409, 'A selected photo is unavailable. Reopen the business and choose again.');
+    if (byKey.size !== keys.length) throw httpError(409, `A selected photo is unavailable. Reopen the ${type.kind} and choose again.`);
     if (id) {
       await client.query('UPDATE initiative SET name = $2 WHERE initiative_id = $1', [id, name]);
     } else {
-      const { rows: [business] } = await client.query(`INSERT INTO initiative (initiative_kind, name)
-        VALUES ('business', $1) ON CONFLICT (initiative_kind, name) DO NOTHING RETURNING initiative_id`, [name]);
-      if (!business) throw httpError(409, 'A business with this name already exists.');
-      id = business.initiative_id;
+      const { rows: [created] } = await client.query(`INSERT INTO initiative (initiative_kind, name)
+        VALUES ($1, $2) ON CONFLICT (initiative_kind, name) DO NOTHING RETURNING initiative_id`, [type.kind, name]);
+      if (!created) throw httpError(409, `A ${type.kind} with this name already exists.`);
+      id = created.initiative_id;
     }
-    await client.query(`INSERT INTO business_profile (initiative_id, started_on, description,
-      sustainability_progress, map_place, map_latitude, map_longitude, crm_published, crm_revision)
+    await client.query(`INSERT INTO ${type.profile} (initiative_id, started_on, description,
+      ${type.progress}, map_place, map_latitude, map_longitude, crm_published, crm_revision)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1) ON CONFLICT (initiative_id) DO UPDATE SET
       started_on = EXCLUDED.started_on, description = EXCLUDED.description,
-      sustainability_progress = EXCLUDED.sustainability_progress, map_place = EXCLUDED.map_place,
+      ${type.progress} = EXCLUDED.${type.progress}, map_place = EXCLUDED.map_place,
       map_latitude = EXCLUDED.map_latitude, map_longitude = EXCLUDED.map_longitude,
-      crm_published = EXCLUDED.crm_published, crm_revision = business_profile.crm_revision + 1`,
+      crm_published = EXCLUDED.crm_published, crm_revision = ${type.profile}.crm_revision + 1`,
     [id, started, description, progress, place, latitude, longitude, body.crm_published]);
     for (const photo of uploads) {
       await client.query(`INSERT INTO business_photo_upload (upload_id, photo_name, alt_text, jpeg, uploaded_by)
         VALUES ($1,$2,$3,$4,$5)`, [photo.id, photo.name, photo.alt, photo.jpeg, actorId]);
     }
     const attached = [...keys.map(key => byKey.get(key)), ...uploads.map(photo => ({ upload_id: photo.id }))];
-    await client.query('DELETE FROM business_photo WHERE initiative_id = $1', [id]);
-    await client.query(`INSERT INTO business_photo (initiative_id, position, item_id, upload_id)
+    await client.query(`DELETE FROM ${type.gallery} WHERE initiative_id = $1`, [id]);
+    await client.query(`INSERT INTO ${type.gallery} (initiative_id, position, item_id, upload_id)
       SELECT $1, position::integer, item_id, upload_id
       FROM unnest($2::uuid[], $3::uuid[]) WITH ORDINALITY AS photos(item_id, upload_id, position)`,
     [id, attached.map(photo => photo.item_id ?? null), attached.map(photo => photo.upload_id ?? null)]);
     await client.query(`INSERT INTO audit_event (actor_id, action, resource_type, resource_key)
-      VALUES ($1, 'business_saved', 'initiative', $2)`, [actorId, id]);
+      VALUES ($1, $2, 'initiative', $3)`, [actorId, `${type.kind}_saved`, id]);
     return id;
   });
 }
 
-module.exports = { detail, library, list, readUpload, save };
+function collection(type) {
+  return {
+    detail: id => detail(type, id),
+    list: (limit, offset) => list(type, limit, offset),
+    save: (id, body, actorId) => save(type, id, body, actorId),
+  };
+}
+
+module.exports = { ...collection(business), projects: collection(project), library, readUpload };

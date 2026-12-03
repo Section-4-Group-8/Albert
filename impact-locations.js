@@ -10,6 +10,14 @@ module.exports = async function getImpactLocations() {
       UNION ALL
       SELECT 'business-' || initiative_id, initiative_id, 'business', name, place, latitude, longitude, description,
              NULL, NULL, 0 FROM public_crm_business_location
+      UNION ALL
+      SELECT 'project-' || m.initiative_id, m.initiative_id, 'project', m.name, m.place, m.latitude, m.longitude,
+             m.description, lead.storage_key, lead.alt_text, 0
+      FROM public_crm_project_location m
+      LEFT JOIN LATERAL (
+        SELECT storage_key, alt_text FROM public_project_photo p
+        WHERE p.initiative_id = m.initiative_id ORDER BY position LIMIT 1
+      ) lead ON true
     ), locations AS (
       SELECT DISTINCT ON (initiative_id, place, latitude, longitude) * FROM map_locations
       ORDER BY initiative_id, place, latitude, longitude, source, (photo_storage_key IS NULL), id

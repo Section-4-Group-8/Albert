@@ -5,12 +5,25 @@ owner before deploying this code. It adds CRM grants, archive tracking, and emai
 queue tables. Existing inquiries appear in the CRM from `public.inquiry`. Use
 the standard database setup in README.md for a fresh database.
 
+Before deploying the Projects tab, apply `database/crm-projects.sql` after
+`database/crm-businesses.sql`, whose prerequisites are listed at the top of that
+migration. Apply both migrations as the database owner if Businesses has not been
+set up yet.
+
 Sign in at `/admin/login` as an active SRCA administrator and select **CRM**.
 **Inquiries** supports assignment, status changes, reply logs, notes, extra
 contacts, filters, and CSV export. Deleting an inquiry archives it and retains its
 contact history. Repeat submitters use the existing contact and relationship
 record. Response targets count five Monday–Friday business days in Solomon
 Islands time.
+
+**Businesses** and **Projects** let admins create and edit profiles, manage map
+locations, and attach approved visit photos or upload new ones. Existing field
+projects are listed automatically. To publish a project pin directly, enter a
+location and both coordinates and check **Publish this project on the Impact
+Map**. Clearing that option removes the CRM pin and leaves approved visit pins
+visible. University applications, scoring, milestones, and funding are managed
+through **University Projects**.
 
 **Field visits** and **Field photos** use the records in **Visits**. Open a visit
 to review it, manage its photos, or resolve a sync conflict. Field staff continue

@@ -10,13 +10,16 @@
     </label>`;
   }
 
-  function businessFields(item, textField) {
+  function profileFields(item, textField, type) {
+    const business = type === 'businesses';
+    const label = business ? 'Business' : 'Project';
+    const progress = business ? 'sustainability_progress' : 'progress';
     return `<div class="fields-grid">
-      ${textField('name', 'Business name', item.name, 'required maxlength="160"')}
+      ${textField('name', label + ' name', item.name, 'required maxlength="160"')}
       ${textField('started_on', 'Start date', item.started_on, 'required type="date"')}
     </div>
-    <label>Business description<textarea name="description" rows="4" maxlength="6000" required>${esc(item.description)}</textarea></label>
-    <label>Sustainability progress<textarea name="sustainability_progress" rows="3" maxlength="6000">${esc(item.sustainability_progress)}</textarea></label>
+    <label>${label} description<textarea name="description" rows="4" maxlength="6000" required>${esc(item.description)}</textarea></label>
+    <label>${business ? 'Sustainability progress' : 'Project progress'}<textarea name="${progress}" rows="3" maxlength="6000">${esc(item[progress])}</textarea></label>
     <fieldset class="crm-business-location"><legend>Impact map location</legend>
       ${textField('map_place', 'Location name', item.map_place, 'maxlength="180"')}
       <div class="fields-grid">
@@ -24,15 +27,19 @@
         ${textField('map_longitude', 'Longitude', item.map_longitude, 'type="number" min="-180" max="180" step="0.000001"')}
       </div>
     </fieldset>
-    <label class="field-check"><input type="checkbox" name="crm_published"${item.crm_published ? ' checked' : ''}>Publish this business through CRM</label>
-    ${item.is_public ? `<p class="crm-meta"><a href="/businesses/${esc(item.initiative_id)}">View public profile</a>${item.crm_published ? '' : ' · Published through visit review or Website content'}</p>` : ''}`;
+    <label class="field-check"><input type="checkbox" name="crm_published"${item.crm_published ? ' checked' : ''}>${business ? 'Publish this business through CRM' : 'Publish this project on the Impact Map'}</label>
+    ${!item.is_public ? '' : business
+      ? `<p class="crm-meta"><a href="/businesses/${esc(item.initiative_id)}">View public profile</a>${item.crm_published ? '' : ' · Published through visit review or Website content'}</p>`
+      : `<p class="crm-meta"><a href="/impact">View Impact Map</a>${item.crm_published ? '' : ' · Published through visit review'}</p>`}`;
   }
 
-  async function edit(id, { request, showDialog, textField, formFooter, bind, saved }) {
-    const item = id ? await request('/businesses/' + id) : { photos: [] };
-    showDialog(id ? item.name : 'Add business', `<form id="crm-business-form">
-      ${businessFields(item, textField)}
-      <section><h3>Business photos</h3>
+  async function edit(type, id, { request, showDialog, textField, formFooter, bind, saved }) {
+    const label = type === 'businesses' ? 'Business' : 'Project';
+    const path = '/' + type + (id ? '/' + id : '');
+    const item = id ? await request(path) : { photos: [] };
+    showDialog(id ? item.name : 'Add ' + label.toLowerCase(), `<form id="crm-profile-form">
+      ${profileFields(item, textField, type)}
+      <section><h3>${label} photos</h3>
         <div data-business-photos class="crm-photo-picker">${item.photos.map(photo => photoChoice(photo, true)).join('')}</div>
         <div class="crm-row-actions"><button class="crm-secondary" type="button" data-more-photos>Browse uploaded photos</button>
           <p class="crm-meta" data-library-status role="status"></p></div>
@@ -41,8 +48,8 @@
         <div data-upload-fields class="field-stack"></div>
         <label class="field-check" data-photo-rights hidden><input type="checkbox" name="photoRights">
           I have permission to publish these photos and the consent of any identifiable people.</label>
-      </section>${formFooter('Save business')}</form>`);
-    const form = document.getElementById('crm-business-form');
+      </section>${formFooter('Save ' + label.toLowerCase())}</form>`);
+    const form = document.getElementById('crm-profile-form');
     const list = form.querySelector('[data-business-photos]');
     const more = form.querySelector('[data-more-photos]');
     const libraryStatus = form.querySelector('[data-library-status]');
@@ -93,15 +100,15 @@
       const uploads = await Promise.all(Array.from(input.files, async (file, index) => ({
         name: fields.get(`photoName${index}`), alt: fields.get(`photoAlt${index}`), jpeg: await compressedJpeg(file),
       })));
-      const data = Object.fromEntries(['name', 'started_on', 'description', 'sustainability_progress',
+      const data = Object.fromEntries(['name', 'started_on', 'description', type === 'businesses' ? 'sustainability_progress' : 'progress',
         'map_place', 'map_latitude', 'map_longitude'].map(name => [name, fields.get(name)]));
-      await request('/businesses' + (id ? '/' + id : ''), id ? 'PATCH' : 'POST', {
+      await request(path, id ? 'PATCH' : 'POST', {
         ...data, revision: item.revision, crm_published: fields.has('crm_published'), photos: fields.getAll('photos'),
         photoRights: fields.has('photoRights'), uploads,
       });
-      saved('Business saved.');
+      saved(label + ' saved.');
     });
   }
 
-  window.srcaCrmBusinesses = { edit };
+  window.srcaCrmProfiles = { edit };
 })();

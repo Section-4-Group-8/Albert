@@ -11,7 +11,9 @@
     'university-projects': { title: 'University Projects', description: 'Review applications, milestone progress, and funding.' },
     photos: { title: 'Field photos', description: 'Browse private visit photos and their consent records.' },
     businesses: { title: 'Businesses', description: 'Manage business profiles, map locations, and photos.' },
+    projects: { title: 'Projects', description: 'Manage field project profiles, map locations, and photos.' },
   };
+  const profiles = { businesses: 'Business', projects: 'Project' };
   let actor;
   let staffOptions = [];
   const apiPath = '/admin/crm/api';
@@ -101,7 +103,7 @@
     node('description').textContent = sections[section].description;
     node('actions').innerHTML = section === 'inquiries'
       ? action('Add inquiry', 'new-inquiry', '') + `<a class="crm-secondary" id="crm-export" href="${apiPath}/inquiries/export">Export CSV</a>`
-      : section === 'businesses' ? action('Add business', 'new-business', '')
+      : Object.hasOwn(profiles, section) ? action('Add ' + profiles[section].toLowerCase(), 'new-profile', '')
       : section === 'visits' ? '<a class="button" href="/admin/visits/new">Add visit</a>'
       : section === 'university-projects' ? '<a class="crm-secondary" href="/admin/university-projects">Open university project review</a>'
       : '<a class="crm-secondary" href="/admin/visits">Open visit review</a>';
@@ -110,7 +112,7 @@
   }
 
   function buildFilters() {
-    if (section === 'businesses') {
+    if (Object.hasOwn(profiles, section)) {
       filters.hidden = true;
       filters.replaceChildren();
       return;
@@ -172,7 +174,7 @@
   function emptyMessage(current) {
     const message = query.size ? 'No records match these filters.' : {
       inquiries: 'No inquiries yet.', visits: 'No field visits have been recorded.', photos: 'No visit photos have been uploaded.',
-      businesses: 'No businesses yet.', 'university-projects': 'No university project applications yet.',
+      businesses: 'No businesses yet.', projects: 'No projects yet.', 'university-projects': 'No university project applications yet.',
     }[current];
     return `<p class="crm-empty">${message}</p>`;
   }
@@ -183,12 +185,18 @@
   }
 
   function renderRows(current, entries) {
-    if (current === 'businesses') return table(['Business', 'Location', 'Start date', 'People employed', 'Website', 'Actions'], entries.map(item => `
-      <tr><td data-label="Business" data-sort-value="${esc(item.name)}"><div><span class="crm-name">${esc(item.name)}</span>
+    if (Object.hasOwn(profiles, current)) {
+      const label = profiles[current];
+      const business = current === 'businesses';
+      const metric = business ? 'People employed' : 'Project progress';
+      return table([label, 'Location', 'Start date', metric, 'Website', 'Actions'], entries.map(item => `
+      <tr><td data-label="${label}" data-sort-value="${esc(item.name)}"><div><span class="crm-name">${esc(item.name)}</span>
       <p class="crm-meta crm-business-description">${esc(item.description)}</p></div></td>
       <td data-label="Location">${esc(item.location || '—')}</td><td data-label="Start date">${tableDate(item.started_on) || '—'}</td>
-      <td data-label="People employed">${esc(item.employees ?? '—')}</td><td data-label="Website">${item.is_public ? 'Published' : 'Unpublished'}</td>
-      <td data-label="Actions">${action('Edit', 'edit-business', item.initiative_id)}</td></tr>`));
+      <td data-label="${metric}"><div class="${business ? '' : 'crm-business-description'}">${esc((business ? item.employees : item.progress) ?? '-')}</div></td>
+      <td data-label="Website">${item.is_public ? 'Published' : 'Unpublished'}</td>
+      <td data-label="Actions">${action('Edit', 'edit-profile', item.initiative_id)}</td></tr>`));
+    }
     if (current === 'university-projects') {
       return table(['Project', 'University', 'Status', 'Milestones', 'Funding', 'Submitted', 'Actions'], entries.map(item => `
         <tr><td data-label="Project"><div><span class="crm-name">${esc(item.title)}</span>
@@ -341,8 +349,8 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
       await loadResults();
     } else if (command === 'edit-inquiry' || command === 'new-inquiry') {
       await editInquiry(ref);
-    } else if (command === 'edit-business' || command === 'new-business') {
-      await window.srcaCrmBusinesses.edit(ref, { request, showDialog, textField, formFooter, bind, saved });
+    } else if (command === 'edit-profile' || command === 'new-profile') {
+      await window.srcaCrmProfiles.edit(section, ref, { request, showDialog, textField, formFooter, bind, saved });
     } else if (command === 'view-photo') {
       showDialog('Visit photo', `<img class="crm-full-image" src="/admin/photos/${esc(ref)}" alt="${esc(row.alt_text)}">`);
     } else if (command === 'delete-note' || command === 'delete-contact') {

@@ -22,7 +22,7 @@ const assets = `
 const pageSize = 25;
 const adminOnly = requirePermission('crm.manage');
 const regularJson = json({ limit: '28kb' });
-const businessJson = json({ limit: '1050kb' });
+const profileJson = json({ limit: '1050kb' });
 
 function pageOffset(page) {
   const value = page === undefined ? 1 : Number(page);
@@ -44,8 +44,8 @@ function registerCrmRoutes(app, route, send) {
   app.get(route, staffAccess, adminOnly, (req, res) => send(req, res, body, assets));
   const api = Router();
   api.use(staffAccess, adminOnly, (req, res, next) => {
-    const writesBusiness = /^(POST|PATCH)$/.test(req.method) && /^\/businesses(?:\/\d+)?\/?$/i.test(req.path);
-    return (writesBusiness ? businessJson : regularJson)(req, res, next);
+    const writesProfile = /^(POST|PATCH)$/.test(req.method) && /^\/(?:businesses|projects)(?:\/\d+)?\/?$/i.test(req.path);
+    return (writesProfile ? profileJson : regularJson)(req, res, next);
   }, checkApiCsrf);
   api.get('/me', (req, res) => res.json({ email: req.session.identity.email, csrf: req.session.csrf }));
   api.get('/options', async (_req, res) => {
@@ -112,19 +112,21 @@ function registerCrmRoutes(app, route, send) {
   api.patch('/inquiries/:id/contacts/:contact', contact);
   api.delete('/inquiries/:id/contacts/:contact', contact);
 
-  api.get('/businesses', async (req, res) => {
-    sendPage(res, await businesses.list(pageSize + 1, pageOffset(req.query.page)));
-  });
-  api.get('/businesses/:id', async (req, res) => {
-    res.json(await businesses.detail(rules.id(req.params.id)));
-  });
-  api.post('/businesses', async (req, res) => {
-    res.status(201).json({ id: await businesses.save(null, req.body, req.staff.staff_id) });
-  });
-  api.patch('/businesses/:id', async (req, res) => {
-    await businesses.save(rules.id(req.params.id), req.body, req.staff.staff_id);
-    res.sendStatus(204);
-  });
+  for (const [path, records] of [['/businesses', businesses], ['/projects', businesses.projects]]) {
+    api.get(path, async (req, res) => {
+      sendPage(res, await records.list(pageSize + 1, pageOffset(req.query.page)));
+    });
+    api.get(path + '/:id', async (req, res) => {
+      res.json(await records.detail(rules.id(req.params.id)));
+    });
+    api.post(path, async (req, res) => {
+      res.status(201).json({ id: await records.save(null, req.body, req.staff.staff_id) });
+    });
+    api.patch(path + '/:id', async (req, res) => {
+      await records.save(rules.id(req.params.id), req.body, req.staff.staff_id);
+      res.sendStatus(204);
+    });
+  }
   api.get('/business-photos', async (req, res) => {
     sendPage(res, await businesses.library(pageSize + 1, pageOffset(req.query.page)));
   });
