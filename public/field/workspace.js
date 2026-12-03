@@ -44,7 +44,7 @@
     byId('sign-out').disabled = !navigator.onLine;
   }
   function onlineError(error) {
-    return error?.status === 401 ? 'Sign in again to send the entries on this phone.' :
+    return error?.status === 401 ? 'Reconnect and sign in again to send the entries on this phone. Your saved entries are still here.' :
       'Sync paused. Your unsent entries are still on this phone.';
   }
 
@@ -55,13 +55,14 @@
     let session;
     try { session = await store.api('session'); }
     catch (error) {
-      if (error.status === 401) {
-        owner = null;
-        await store.setDevice('owner',null);
-        throw error;
+      const cached = owner && await store.getDevice('context:' + owner);
+      if (cached) {
+        message(error.status === 401
+          ? 'Your sign-in needs to reconnect. This phone keeps your saved entries; sign in again when connected to sync.'
+          : 'Connection unavailable. Using the information saved on this phone.');
+        return cached;
       }
-      message('Connection unavailable. Using the information saved on this phone.');
-      return owner && store.getDevice('context:' + owner);
+      throw error;
     }
     owner = session.owner;
     await store.setDevice('owner',owner);

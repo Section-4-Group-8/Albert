@@ -52,7 +52,9 @@ function sessionFor(req, res, next, staff, name = staff ? staffCookieName : cook
     store: new PgStore({ pool: getPool(), tableName: 'site_session', schemaName: 'public' }),
     saveUninitialized: false,
     resave: false,
-    cookie: { path: cookiePath, httpOnly: true, secure: config.secure, sameSite: 'lax', maxAge: 60 * 60 * 1000 },
+    cookie: { path: cookiePath, httpOnly: true, secure: config.secure, sameSite: 'lax',
+      maxAge: name === fieldCookieName ? 12 * 60 * 60 * 1000 : 60 * 60 * 1000 },
+    rolling: name === fieldCookieName,
   }));
   return sessionMiddleware.get(name)(req, res, next);
 }
@@ -94,7 +96,7 @@ async function checkIdToken(token, nonce, config) {
       || claims.iss !== config.issuer || claims.aud !== config.clientId || claims.token_use !== 'id'
       || !Number.isInteger(claims.exp) || claims.exp <= now || !Number.isInteger(claims.iat) || claims.iat > now + 60
       || (claims.nbf != null && (!Number.isInteger(claims.nbf) || claims.nbf > now))
-      || !sameToken(claims.nonce, nonce) || typeof claims.sub !== 'string' || !claims.sub) {
+      || (nonce && !sameToken(claims.nonce, nonce)) || typeof claims.sub !== 'string' || !claims.sub) {
     throw httpError(401, 'Sign-in could not be verified.');
   }
   let keys = keysByIssuer.get(config.issuer);
@@ -138,7 +140,7 @@ async function start(req, res, destination, config, promptForLogin = false) {
   res.redirect(url.href);
 }
 
-async function callback(req, res, config, permission) {
+async function callback(req, res, config, permission, keepRefreshToken = false) {
   const pending = req.session.login;
   if (!pending || pending.expires <= Date.now() || !sameToken(req.query.state, pending.state)
       || typeof req.query.code !== 'string') {
@@ -155,14 +157,17 @@ async function callback(req, res, config, permission) {
     method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(5000),
   });
   if (!response.ok) throw httpError(401, 'Sign-in could not be completed. Start sign-in again.');
-  const { id_token: token } = await response.json();
-  const identity = await checkIdToken(token, pending.nonce, config);
+  const tokens = await response.json();
+  const identity = await checkIdToken(tokens.id_token, pending.nonce, config);
   if (permission) {
     const account = await findStaff(identity);
     if (!can(account, permission)) throw httpError(403, 'Use a verified email on an active staff invitation.');
   }
   await sessionCall(req, 'regenerate');
   req.session.identity = identity;
+  if (keepRefreshToken && typeof tokens.refresh_token === 'string') {
+    req.session.refreshToken = tokens.refresh_token;
+  }
   req.session.csrf = randomToken();
   await sessionCall(req, 'save');
   res.redirect(pending.destination);
@@ -206,18 +211,51 @@ async function staffSignedIn(req, res, next, loginUrl) {
 
 const adminOnly = requirePermission('staff.manage');
 
-function staffAccessFor(loginUrl, name = staffCookieName, loadSession = staffSessions) {
+async function refreshFieldIdentity(req) {
+  const current = req.session.identity;
+  if (current?.exp * 1000 > Date.now() + 60_000) return;
+  const refreshToken = req.session.refreshToken;
+  if (!refreshToken) throw httpError(401, 'Reconnect and sign in again to sync field entries.');
+  const config = fieldStaffConfig();
+  const body = new URLSearchParams({
+    grant_type: 'refresh_token', client_id: config.clientId, refresh_token: refreshToken,
+  });
+  if (config.clientSecret) body.set('client_secret', config.clientSecret);
+  let response;
+  try {
+    response = await fetch(config.domain + '/oauth2/token', {
+      method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    throw httpError(503, 'Connection unavailable. Field entries remain saved on this phone.');
+  }
+  if (!response.ok) throw httpError(401, 'Reconnect and sign in again to sync field entries.');
+  const tokens = await response.json();
+  const identity = await checkIdToken(tokens.id_token, null, config);
+  if (!current?.sub || identity.sub !== current.sub) {
+    throw httpError(401, 'Reconnect and sign in again to sync field entries.');
+  }
+  req.session.identity = identity;
+  if (typeof tokens.refresh_token === 'string') req.session.refreshToken = tokens.refresh_token;
+  await sessionCall(req, 'save');
+}
+
+function staffAccessFor(loginUrl, name = staffCookieName, loadSession = staffSessions, beforeAuthorize = null) {
   return (req, res, next) => {
     if (!req.headers.cookie?.split(';').some(cookie => cookie.trimStart().startsWith(name + '='))) {
       if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(loginUrl);
       throw httpError(401, 'Sign in again and retry your change.');
     }
-    return loadSession(req, res, error => error ? next(error) : staffSignedIn(req, res, next, loginUrl).catch(next));
+    return loadSession(req, res, error => {
+      if (error) return next(error);
+      Promise.resolve(beforeAuthorize?.(req))
+        .then(() => staffSignedIn(req, res, next, loginUrl)).catch(next);
+    });
   };
 }
 
 const staffAccess = staffAccessFor('/admin/login');
-const fieldAccess = staffAccessFor(fieldLoginUrl, fieldCookieName, fieldSessions);
+const fieldAccess = staffAccessFor(fieldLoginUrl, fieldCookieName, fieldSessions, refreshFieldIdentity);
 
 function checkCsrf(req, _res, next) {
   if (!sameToken(req.body?.csrf, req.session.csrf)) throw httpError(403, 'Reload the form before submitting.');
@@ -269,7 +307,7 @@ function fieldPostOrigin(req, _res, next) {
 
 function registerFieldAuth(app) {
   app.get(fieldLoginUrl, fieldSessions, (req, res) => start(req, res, fieldAppUrl, fieldStaffConfig(), true));
-  app.get(fieldCallbackPath, fieldSessions, (req, res) => callback(req, res, fieldStaffConfig(), 'visits.create'));
+  app.get(fieldCallbackPath, fieldSessions, (req, res) => callback(req, res, fieldStaffConfig(), 'visits.create', true));
   app.post(fieldAppUrl + 'logout', fieldPostOrigin, fieldSessions, checkCsrf, async (req, res) => {
     const config = fieldStaffConfig();
     await sessionCall(req, 'destroy');
