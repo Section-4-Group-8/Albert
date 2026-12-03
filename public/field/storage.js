@@ -104,13 +104,28 @@
   async function runSync() {
     const owner = await getDevice('owner');
     if (!owner) return;
-    const waiting = (await entries(owner)).filter(item => item.status === 'queued' && item.syncRequested === true);
-    if (!waiting.length) return;
+    const queued = (await entries(owner)).filter(item => item.status === 'queued' && item.syncRequested === true);
+    if (!queued.length) return;
+    // Validate saved photos before making any network request for an entry.
+    // This catches oversized photos retained by older app versions while offline.
+    const waiting = [];
+    let changed = false;
+    for (const entry of queued) {
+      const invalidPhoto = entry.photos?.find(photo => !photo.reuse &&
+        (!photo.blob || photo.blob.type !== 'image/jpeg' || photo.blob.size > 250000));
+      if (invalidPhoto) {
+        const missing = !invalidPhoto.blob;
+        await save({ ...entry, status:'blocked', error:missing
+          ? 'A saved photo is missing from this device. Edit the visit, remove that photo, and add it again.'
+          : 'A saved photo is not a compressed JPEG under 250 KB. Edit this visit to compress it before syncing.' });
+        changed = true;
+      } else waiting.push(entry);
+    }
+    if (!waiting.length) return changed;
     const current = await api('session');
     if (current.owner !== owner || (await getDevice('owner')) !== owner) {
       throw Object.assign(new Error('Sign in as the staff member who recorded these entries.'), {status:401});
     }
-    let changed = false;
     for (const entry of waiting.sort((a,b) => a.savedAt-b.savedAt)) {
       try { await transfer(owner,current.csrf,entry); changed = true; }
       catch (error) {
