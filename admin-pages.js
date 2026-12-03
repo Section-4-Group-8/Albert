@@ -125,7 +125,7 @@ function visitForm(req, options, error) {
     </section>
     <p id="visit-submit-error" class="staff-notice" role="alert" hidden></p>
     <div class="staff-actions"><button class="button" type="submit">Save visit</button><a href="${visitList}">Cancel</a></div>
-  </form><script src="/admin-visit.js" defer></script><script src="/admin-visit-sync.js" defer></script>`;
+  </form><script src="/photo-upload.js" defer></script><script src="/admin-visit.js" defer></script><script src="/admin-visit-sync.js" defer></script>`;
 }
 
 function metricFacts(visit) {

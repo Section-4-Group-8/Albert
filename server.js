@@ -7,6 +7,7 @@ const { startMail } = require('./crm/mail');
 const { startRateLimitCleanup } = require('./crm/rules');
 const getImpactLocations = require('./impact-locations');
 const { businesses, cards, renderProfile } = require('./business-profiles');
+const { readUpload } = require('./crm/businesses');
 const { renderInquiry, submitPublicInquiry } = require('./inquiries');
 const { applySections, documents, escapeHtml, fieldResults, httpError, publishedSections, recordId, sectionMarkup } = require('./site-data');
 const { registerUniversityRoutes } = require('./university-pages');
@@ -172,6 +173,13 @@ app.get('/impact', (_req, res) => {
 });
 app.get('/api/impact-locations', async (_req, res) => {
   res.set('Cache-Control', 'no-store').json(await getImpactLocations());
+});
+app.get('/media/business-photos/:id', async (req, res) => {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(req.params.id)) {
+    throw httpError(404, 'Photo not found.');
+  }
+  const jpeg = await readUpload(req.params.id, true);
+  res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).type('image/jpeg').send(jpeg);
 });
 
 app.get('/accountability', async (_req, res) => res.send(await renderEditorial('accountability')));

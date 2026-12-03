@@ -34,7 +34,7 @@
 .crm-table th { color: #3f5868; background: #f5f5ef; font-size: .82rem; letter-spacing: .015em; white-space: nowrap; }
 .crm-table :is(th,td) { padding: .65rem .6rem; border-bottom: 1px solid #e8e7de; vertical-align: middle; }
 .crm-table td { overflow-wrap: anywhere; }
-.crm-table button[data-command="edit-inquiry"] {
+.crm-table button:is([data-command="edit-inquiry"], [data-command="edit-business"]) {
   inline-size: max-content;
   justify-self: start;
   white-space: nowrap;
@@ -71,6 +71,11 @@
 .crm-subrecord { background: #f7f7f3; border: 1px solid #e5e7de; padding: .65rem; margin-bottom: .55rem; border-radius: 8px; }
 .crm-subrecord p { margin: 0 0 .3rem; }
 .crm-dialog .crm-full-image { max-height: 66vh; width: 100%; object-fit: contain; }
+.crm-business-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.crm-business-location { min-width: 0; display: grid; gap: .65rem; border: 1px solid #aab7b6; border-radius: 7px; }
+.crm-photo-picker { display: grid; gap: .35rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); }
+.crm label.crm-photo-choice { display: flex; gap: .5rem; align-items: center; padding: .35rem; overflow-wrap: anywhere; }
+.crm-photo-choice img { object-fit: cover; flex: none; border-radius: .25rem; }
 @media (max-width: 760px) {
   .crm-shell { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
   .crm-identity { padding: .65rem .85rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }

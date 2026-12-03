@@ -25,6 +25,9 @@ test('local PostgreSQL CMS lifecycle, consent, concurrency, and restricted-role 
     await setup.query(sql('schema.sql').split('-- Non-login group role.')[0] + '\nCOMMIT;');
     await setup.query(sql('site-integration.sql').split('GRANT SELECT ON public_business_profile')[0] + '\nCOMMIT;');
     await setup.query(sql('cms-grants.sql').replaceAll('TO srca_app_role', 'TO ' + role));
+    for (const migration of ['admin-visits.sql', 'field-offline.sql', 'visit-photo-names.sql', 'crm-businesses.sql']) {
+      await setup.query(sql(migration).replaceAll('TO srca_app_role', 'TO ' + role));
+    }
     await setup.query('GRANT USAGE ON SCHEMA public TO ' + role);
     await setup.query('GRANT SELECT ON public_section_version, public_section_asset TO ' + role);
     await setup.query(`INSERT INTO staff_user (identity_provider_subject,email_normalized,email_display,role) VALUES

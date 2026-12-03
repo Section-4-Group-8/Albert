@@ -9,6 +9,7 @@
     inquiries: { title: 'Inquiries', description: 'Review new requests, assign owners, and follow up.' },
     visits: { title: 'Field visits', description: 'Track visits and their review status.' },
     photos: { title: 'Field photos', description: 'Browse private visit photos and their consent records.' },
+    businesses: { title: 'Businesses', description: 'Manage business profiles, map locations, and photos.' },
   };
   let actor;
   let staffOptions = [];
@@ -96,12 +97,18 @@
     node('description').textContent = sections[section].description;
     node('actions').innerHTML = section === 'inquiries'
       ? action('Add inquiry', 'new-inquiry', '') + `<a class="crm-secondary" id="crm-export" href="${apiPath}/inquiries/export">Export CSV</a>`
+      : section === 'businesses' ? action('Add business', 'new-business', '')
       : section === 'visits' ? '<a class="button" href="/admin/visits/new">Add visit</a>' : '<a class="crm-secondary" href="/admin/visits">Open visit review</a>';
     buildFilters();
     void loadResults();
   }
 
   function buildFilters() {
+    if (section === 'businesses') {
+      filters.hidden = true;
+      filters.replaceChildren();
+      return;
+    }
     filters.hidden = false;
     const inquiry = section === 'inquiries';
     const fields = [
@@ -157,6 +164,7 @@
   function emptyMessage(current) {
     const message = query.size ? 'No records match these filters.' : {
       inquiries: 'No inquiries yet.', visits: 'No field visits have been recorded.', photos: 'No visit photos have been uploaded.',
+      businesses: 'No businesses yet.',
     }[current];
     return `<p class="crm-empty">${message}</p>`;
   }
@@ -167,6 +175,12 @@
   }
 
   function renderRows(current, entries) {
+    if (current === 'businesses') return table(['Business', 'Location', 'Start date', 'People employed', 'Website', 'Actions'], entries.map(item => `
+      <tr><td data-label="Business" data-sort-value="${esc(item.name)}"><div><span class="crm-name">${esc(item.name)}</span>
+      <p class="crm-meta crm-business-description">${esc(item.description)}</p></div></td>
+      <td data-label="Location">${esc(item.location || '—')}</td><td data-label="Start date">${tableDate(item.started_on) || '—'}</td>
+      <td data-label="People employed">${esc(item.employees ?? '—')}</td><td data-label="Website">${item.is_public ? 'Published' : 'Unpublished'}</td>
+      <td data-label="Actions">${action('Edit', 'edit-business', item.initiative_id)}</td></tr>`));
     if (current === 'photos') return photoCards(entries);
     if (current === 'visits') return table(['Record', 'Date', 'Field rep', 'Status', 'Actions'], entries.map(item => `
       <tr><td data-label="Record" data-sort-value="${esc(item.project)}"><div><span class="crm-name">${esc(item.project)}</span><p class="crm-meta">${esc([entryKind[item.entry_type], visitLocation(item)].filter(Boolean).join(" · "))}</p></div></td>
@@ -305,6 +319,8 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
       await loadResults();
     } else if (command === 'edit-inquiry' || command === 'new-inquiry') {
       await editInquiry(ref);
+    } else if (command === 'edit-business' || command === 'new-business') {
+      await window.srcaCrmBusinesses.edit(ref, { request, showDialog, textField, formFooter, bind, saved });
     } else if (command === 'view-photo') {
       showDialog('Visit photo', `<img class="crm-full-image" src="/admin/photos/${esc(ref)}" alt="${esc(row.alt_text)}">`);
     } else if (command === 'delete-note' || command === 'delete-contact') {

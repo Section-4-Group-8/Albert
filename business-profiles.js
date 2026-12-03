@@ -19,12 +19,14 @@ async function cards() {
       a.storage_key
     FROM public_business_profile b
     LEFT JOIN LATERAL (
-      SELECT asset.storage_key
-      FROM public_section_version p
-      JOIN public_section_asset asset USING (version_id)
-      WHERE p.slug = 'business-' || b.initiative_id AND p.section_key = 'gallery'
-        AND asset.item_type = 'photo'
-      ORDER BY asset.item_id LIMIT 1
+      SELECT storage_key FROM (
+        SELECT storage_key, 0 AS source, position, photo_key AS key
+        FROM public_business_photo WHERE initiative_id = b.initiative_id
+        UNION ALL
+        SELECT asset.storage_key, 1, 0, asset.item_id::text
+        FROM public_section_version p JOIN public_section_asset asset USING (version_id)
+        WHERE p.slug = 'business-' || b.initiative_id AND p.section_key = 'gallery' AND asset.item_type = 'photo'
+      ) gallery ORDER BY source, position, key LIMIT 1
     ) a ON true ORDER BY b.name, b.initiative_id
   `);
   return rows.map(profile => {
@@ -44,7 +46,10 @@ async function renderProfile(template, profile, preview) {
   const team = sections.get('people');
   const description = sections.get('profile')?.content ?? profile.description;
   const progress = sections.get('progress')?.content ?? profile.sustainability_progress;
-  const gallery = photos(sections.get('gallery')?.assets ?? []);
+  const { rows: crmPhotos } = await getPool().query(`SELECT 'photo' AS item_type, storage_key, alt_text
+    FROM public_business_photo WHERE initiative_id = $1 ORDER BY position`, [profile.initiative_id]);
+  const galleryAssets = [...crmPhotos, ...(sections.get('gallery')?.assets ?? [])];
+  const gallery = photos([...new Map(galleryAssets.map(asset => [asset.storage_key, asset])).values()]);
   const values = {
     name: escapeHtml(profile.name),
     description: sections.has('profile') ? sectionMarkup(sections.get('profile')) : paragraphs(description),

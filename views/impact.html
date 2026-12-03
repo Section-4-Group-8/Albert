@@ -1,7 +1,7 @@
   <main id="main-content" class="map-page" tabindex="-1">
     <div class="container">
       <h1>Impact map</h1>
-      <p class="map-intro">Explore projects and businesses across the Solomon Islands. Select a pin or a location from the list to see its story.</p>
+      <p class="map-intro">Explore projects and businesses across the Solomon Islands. Select a pin or a location to see its details.</p>
 
       <div class="map-layout">
         <section class="map-panel" aria-label="Solomon Islands map">
@@ -40,10 +40,21 @@
               <h3 id="location-name"></h3>
               <p id="location-place"></p>
               <p id="location-description"></p>
+              <p id="location-profile" hidden><a href="/businesses">View business profile</a></p>
             </div>
           </article>
         </section>
       </div>
+      <section class="map-directory map-location-table" aria-labelledby="location-table-heading" hidden>
+        <h2 id="location-table-heading">Location directory</h2>
+        <div class="map-table-scroll" tabindex="0" role="region" aria-labelledby="location-table-heading">
+          <table>
+            <thead><tr><th scope="col">Name</th><th scope="col">Photo</th><th scope="col">Location</th><th scope="col">Description</th></tr></thead>
+            <tbody id="location-rows"></tbody>
+          </table>
+        </div>
+        <p id="location-table-empty" hidden>No locations match this filter.</p>
+      </section>
       <noscript><p>Enable JavaScript to explore the map and its locations.</p></noscript>
     </div>
   </main>

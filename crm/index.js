@@ -7,6 +7,7 @@ const { requirePermission } = require('../staff-permissions');
 const { logServerError, responseError } = require('../request-errors');
 const visits = require('../admin-visit-data');
 const inquiries = require('./inquiries');
+const businesses = require('./businesses');
 const rules = require('./rules');
 
 const body = readFileSync(path.join(__dirname, '../views/crm.html'), 'utf8');
@@ -14,9 +15,13 @@ const assets = `
   <link rel="stylesheet" href="/inquiry-fields.css">
   <link rel="stylesheet" href="/crm.css">
   <script src="/inquiry-fields.js" defer></script>
+  <script src="/photo-upload.js" defer></script>
+  <script src="/crm-businesses.js" defer></script>
   <script src="/crm.js" defer></script>`;
 const pageSize = 25;
 const adminOnly = requirePermission('crm.manage');
+const regularJson = json({ limit: '28kb' });
+const businessJson = json({ limit: '1050kb' });
 
 function pageOffset(page) {
   const value = page === undefined ? 1 : Number(page);
@@ -37,7 +42,10 @@ function checkApiCsrf(req, res, next) {
 function registerCrmRoutes(app, route, send) {
   app.get(route, staffAccess, adminOnly, (req, res) => send(req, res, body, assets));
   const api = Router();
-  api.use(staffAccess, adminOnly, json({ limit: '28kb' }), checkApiCsrf);
+  api.use(staffAccess, adminOnly, (req, res, next) => {
+    const writesBusiness = /^(POST|PATCH)$/.test(req.method) && /^\/businesses(?:\/\d+)?\/?$/i.test(req.path);
+    return (writesBusiness ? businessJson : regularJson)(req, res, next);
+  }, checkApiCsrf);
   api.get('/me', (req, res) => res.json({ email: req.session.identity.email, csrf: req.session.csrf }));
   api.get('/options', async (_req, res) => {
     const pool = getPool();
@@ -91,6 +99,27 @@ function registerCrmRoutes(app, route, send) {
   api.post('/inquiries/:id/contacts', contact);
   api.patch('/inquiries/:id/contacts/:contact', contact);
   api.delete('/inquiries/:id/contacts/:contact', contact);
+
+  api.get('/businesses', async (req, res) => {
+    sendPage(res, await businesses.list(pageSize + 1, pageOffset(req.query.page)));
+  });
+  api.get('/businesses/:id', async (req, res) => {
+    res.json(await businesses.detail(rules.id(req.params.id)));
+  });
+  api.post('/businesses', async (req, res) => {
+    res.status(201).json({ id: await businesses.save(null, req.body, req.staff.staff_id) });
+  });
+  api.patch('/businesses/:id', async (req, res) => {
+    await businesses.save(rules.id(req.params.id), req.body, req.staff.staff_id);
+    res.sendStatus(204);
+  });
+  api.get('/business-photos', async (req, res) => {
+    sendPage(res, await businesses.library(pageSize + 1, pageOffset(req.query.page)));
+  });
+  api.get('/business-photos/:id', async (req, res) => {
+    const jpeg = await businesses.readUpload(rules.uuid(req.params.id));
+    res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).type('image/jpeg').send(jpeg);
+  });
 
   for (const [section, photos] of [['/visits', false], ['/photos', true]]) {
     api.get(section, async (req, res) => {
