@@ -4,6 +4,7 @@ const { existsSync, readFileSync } = require('node:fs');
 const { loadEnvFile } = require('node:process');
 const { getPool } = require('./db');
 const { startMail } = require('./crm/mail');
+const { startRateLimitCleanup } = require('./crm/rules');
 const getImpactLocations = require('./impact-locations');
 const { businesses, cards, renderProfile } = require('./business-profiles');
 const { renderInquiry, submitPublicInquiry } = require('./inquiries');
@@ -13,6 +14,7 @@ const { registerAdminRoutes, staffPage } = require('./admin-pages');
 const { logServerError, responseError } = require('./request-errors');
 const { registerCmsRoutes } = require('./cms-pages');
 const { registerAiTriage } = require('./ai-triage-pages');
+const { registerAiReplyRoutes } = require('./ai-reply-pages');
 const { registerFieldApp } = require('./field-app');
 const { parseContact } = require('./contact-content');
 
@@ -214,6 +216,7 @@ registerAdminRoutes(app, layout);
 registerFieldApp(app, { readView, layout });
 registerCmsRoutes(app, layout, renderCmsPage);
 registerAiTriage(app, layout);
+registerAiReplyRoutes(app, layout);
 registerUniversityRoutes(app, { readView, renderPage });
 
 app.use((_req, _res, next) => next(httpError(404, 'Page not found.')));
@@ -233,6 +236,7 @@ app.use((error, req, res, next) => {
 });
 
 if (require.main === module) {
+  startRateLimitCleanup(getPool);
   startMail(getPool, process.env);
   app.listen(port, () => console.log(`SRCA server listening on port ${port}`));
 }

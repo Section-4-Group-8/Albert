@@ -8,6 +8,7 @@ const internal = (code, status) => Object.assign(new Error(privateDetail), { cod
 let failure = internal('ECONNREFUSED');
 let insertFailure = false;
 let rollbackFailure = false;
+let rateFailure = false;
 const statements = [];
 const releases = [];
 const logs = [];
@@ -17,6 +18,10 @@ const client = {
   async query(sql) {
     statements.push(sql);
     if (sql === 'ROLLBACK' && rollbackFailure) throw internal('ECONNRESET');
+    if (sql.includes('INSERT INTO public.crm_request_limit')) {
+      if (rateFailure) throw Object.assign(httpError(429, 'Too many attempts. Please try again a little later.'), {retryAfter:123});
+      return { rows:[{request_count:1,retry_after:3600}],rowCount:1 };
+    }
     if (/^SELECT 1 FROM inquiry/.test(sql)) return { rows: [], rowCount: 0 };
     if (sql.includes('::int AS pillars')) return { rows: [{ pillars: 1, support: 1, giving: true }] };
     if (sql.includes('INSERT INTO contact')) return { rows: [{ contact_id: '1' }], rowCount: 1 };
@@ -181,6 +186,34 @@ test('successful inquiries commit only after all writes', async () => {
   assert.equal(statements.at(-1), 'COMMIT');
   assert.ok(!statements.includes('ROLLBACK'));
   assert.deepEqual(releases, [undefined]);
+});
+
+test('filled spam traps and cross-site submissions perform no database work',async()=>{
+  statements.length=0;
+  assert.equal((await post({...validInquiry,website:'https://bot.example.test'})).status,303);
+  assert.equal(statements.length,0);
+  assert.equal((await post(validInquiry,{'Sec-Fetch-Site':'cross-site'})).status,403);
+  assert.equal((await post(validInquiry,{Origin:'https://unrelated.example.test'})).status,403);
+  assert.equal(statements.length,0);
+});
+
+test('intake limits remain enabled without mail and return a safe 429 with Retry-After',async()=>{
+  const previous=process.env.CRM_MAIL_FROM;delete process.env.CRM_MAIL_FROM;
+  try{
+    statements.length=0;
+    assert.equal((await post(validInquiry)).status,303);
+    assert.equal(statements.filter(sql=>sql.includes('INSERT INTO public.crm_request_limit')).length,2);
+    assert(statements.some(sql=>sql.includes('INSERT INTO public.inquiry_submission')));
+    statements.length=0;rateFailure=true;
+    const response=await post({...validInquiry,submission:'22345678-1234-4234-8234-123456789abc'});
+    assert.equal(response.status,429);assert.equal(response.headers.get('retry-after'),'123');
+    assert.match(await response.text(),/Too many attempts/);
+    assert(!statements.some(sql=>sql.includes('INSERT INTO contact')));
+    assert.equal(statements.at(-1),'ROLLBACK');
+  }finally{
+    rateFailure=false;
+    if(previous===undefined)delete process.env.CRM_MAIL_FROM;else process.env.CRM_MAIL_FROM=previous;
+  }
 });
 
 test('rollback failure preserves the original error and discards the broken connection', async () => {

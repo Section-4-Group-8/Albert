@@ -132,6 +132,14 @@ Object.assign(triage, {
   async review() { calls.push(['triage-review']); },
 });
 require('../ai-triage-pages').registerAiTriage(app, readFileSync(path.join(__dirname, '../views/layout.html'), 'utf8'));
+const replyData=require('../ai-replies');
+Object.assign(replyData,{
+  async read(){calls.push(['reply-read']);return {inquiry:{inquiry_id:'8',message:'Fictional inquiry'},enabled:true,runs:[]};},
+  async generate(_id,body){calls.push(['reply-generate',body]);},
+  async review(_id,_draft,body){calls.push(['reply-review',body]);},
+  async emailDraft(){calls.push(['reply-email']);return {recipient:'donor@example.test',subject:'Thank you',body:'A fictional approved message for this donor.'};},
+});
+require('../ai-reply-pages').registerAiReplyRoutes(app,readFileSync(path.join(__dirname,'../views/layout.html'),'utf8'));
 
 registerUniversityRoutes(app, {
   readView: name => readFileSync(path.join(__dirname, '../views', name + '.html'), 'utf8'),
@@ -553,4 +561,27 @@ test('AI classification uses live role checks and CSRF; unauthorized requests ne
   assert(calls.some(c=>c[0]==='triage-generate'));
   accounts.get(who.sub).role='viewer';
   assert.equal((await request(path,who)).status,403);
+});
+
+test('AI reply generation, review and email handoff require a current admin role; writes require CSRF',async()=>{
+  const route='/admin/inquiries/8/replies';
+  assert.equal((await request(route,null)).status,302);
+  assert.equal((await request(route,null,'POST')).status,401);
+  for(const role of ['editor','viewer','field_staff']){
+    const who=actor(role);calls.length=0;
+    for(const path of [route,route+'/1/email'])assert.equal((await request(path,who)).status,403);
+    for(const path of [route,route+'/1/review'])assert.equal((await request(path,who,'POST',{csrf:'test-csrf'})).status,403);
+    assert(!calls.some(c=>c[0].startsWith('reply-')));
+  }
+  const who=actor('admin');calls.length=0;
+  const page=await request(route,who);assert.equal(page.status,200);assert.match(page.headers.get('cache-control'),/no-store/);
+  assert(!calls.some(c=>c[0]==='reply-generate'));
+  for(const path of [route,route+'/1/review'])assert.equal((await request(path,who,'POST',{csrf:'wrong'})).status,403);
+  const csrf=sessions.get(who.sid).csrf;
+  assert.equal((await request(route,who,'POST',{csrf,summary:'Fictional donor offers books',privacy:'yes'})).status,303);
+  assert.equal((await request(route+'/1/review',who,'POST',{csrf,decision:'approve',subject:'Reviewed',reply:'A staff-reviewed fictional reply.'})).status,303);
+  assert.equal((await request(route+'/1/email',who)).status,200);
+  assert(calls.some(c=>c[0]==='reply-review'&&c[1].reply==='A staff-reviewed fictional reply.'));
+  accounts.get(who.sub).role='viewer';
+  assert.equal((await request(route+'/1/email',who)).status,403);
 });

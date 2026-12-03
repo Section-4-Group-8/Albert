@@ -236,7 +236,7 @@
 ${item.receipt ? `<details><summary>Original university inquiry</summary>
         <p class="crm-meta">${item.receipt.sent_at ? "Email copy sent" : item.receipt.attempt_count >= 8 ? "Email copy failed" : "Email copy queued"}</p>
         <p class="crm-message">${esc(item.receipt.receipt_text)}</p></details>` : ''}
-      ${inquiryId ? `<p><a href="/admin/inquiries/${esc(inquiryId)}/triage">AI classification and staff review</a></p>` : ''}<form id="crm-edit-inquiry"><div class="fields-grid">
+      ${inquiryId ? `<p><a href="/admin/inquiries/${esc(inquiryId)}/triage">AI classification and staff review</a> · <a href="/admin/inquiries/${esc(inquiryId)}/replies">AI draft replies for staff review</a></p>` : ''}<form id="crm-edit-inquiry"><div class="fields-grid">
         ${owner}${inquiryId ? selectField('status', 'Status', choices.status, item.status) : ''}</div>
         <div data-inquiry-fields class="field-stack"></div>
         ${inquiryId ? item.replied ? '<p class="crm-meta">Staff reply recorded.</p>' : '<label class="field-check"><input type="checkbox" name="responded">Record that staff replied</label>' : ''}
