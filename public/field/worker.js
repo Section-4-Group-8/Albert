@@ -1,7 +1,11 @@
 importScripts('/field/storage.js');
-const version = 'srca-field-shell-v10';
+const version = 'srca-field-shell-v11';
 const assets = ['/field/shell.html','/field/workspace.css','/field/workspace.js','/field/storage.js',
-  '/field/consent.js','/assets/icon-32.png','/assets/icon-192.png'];
+  '/field/consent.js','/assets/icon-32.png','/assets/icon-192.png',
+  // Public policy and its local assets only; staff APIs and records are never precached.
+  '/field/privacy','/privacy.css','/site.css','/site.js',
+  '/assets/srca-full-color.svg','/assets/srca-full-white.svg',
+  '/assets/lato-regular.woff2','/assets/lato-bold.woff2','/assets/merriweather-bold.woff2'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(version).then(cache => cache.addAll(assets)).then(() => self.skipWaiting()));
 });

@@ -81,7 +81,7 @@ function staffPage(layout, req, title, body, tab, assets = '') {
         ${staff ? `<form method="post" action="/admin/logout">${csrf(req)}<button class="button" type="submit">Sign out</button></form>` : ''}
       </div>
     </div></header>${navigation}`;
-  const footer = '<footer class="site-footer staff-footer"><div class="container"><p>Solomon Rise &amp; Care Association · Staff portal</p></div></footer>';
+  const footer = '<footer class="site-footer staff-footer"><div class="container"><p>Solomon Rise &amp; Care Association · Staff portal</p><p><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a></p></div></footer>';
   const main = `<main id="main-content" tabindex="-1">
     <section class="hero"><div class="container staff-intro"><h1>${h(title)}</h1></div></section>
     <div class="container staff-content">${body}</div></main>`;
@@ -159,6 +159,7 @@ function visitForm(req, options, error) {
       <p id="visit-sync-message" class="staff-notice" role="status" aria-live="polite">Unsent entries are saved on this device until SRCA confirms receipt. Protect this device; queued photos and consent details remain here until they sync.</p>
       <ul id="visit-sync-list"></ul>
     </section>
+    <p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a> explains how SRCA uses and protects this information.</p>
     <p id="visit-submit-error" class="staff-notice" role="alert" hidden></p>
     <div class="staff-actions"><button class="button" type="submit">Save visit</button><a href="${visitList}">Cancel</a></div>
   </form><script src="/photo-upload.js" defer></script><script src="/admin-visit.js" defer></script><script src="/admin-visit-sync.js" defer></script>`;
@@ -282,6 +283,7 @@ function invitationForm(req, error) {
         </select>
         <p id="invite-role-help">Admins manage the portal. Staff log and view their own visits. Viewers have read-only access.</p>
       </div>
+      <p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a> explains how SRCA uses and protects this information.</p>
       <div><button class="button" type="submit">Send invitation</button></div>
     </form>` : '<p>Staff invitations are disabled in this environment.</p>'}
   </section>`;

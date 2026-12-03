@@ -19,6 +19,7 @@ function render(req,model,error) {
     '<label for="summary">Anonymized request and reply instructions (15–1600 characters)</label>'+
     '<p id="reply-privacy-help">Summarize the request and what the reply should cover. Remove names, contact details, beneficiary information, and private stories. No photos or attachments are sent. Free-tier provider data may be used for model improvement.</p>'+
     '<textarea id="summary" name="summary" rows="5" minlength="15" maxlength="1600" aria-describedby="reply-privacy-help" required>'+h(req.body?.summary || '')+'</textarea>'+
+    '<p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a> explains how SRCA uses and protects this information.</p>'+
     '<label><input type="checkbox" name="privacy" value="yes" required> I reviewed these instructions: they contain no personal or beneficiary details and are approved for Gemini.</label>'+
     (model.enabled?'<button class="button">Generate reply draft</button>':'<p role="status">AI is disabled. You can write and send a reply manually through your usual email application.</p>')+
     '</form><h2>Reply draft history</h2>'+

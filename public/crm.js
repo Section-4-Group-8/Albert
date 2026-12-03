@@ -58,7 +58,7 @@
     `<label>${esc(label)}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
   const selectField = (name, label, values, selected, placeholder) =>
     `<label>${esc(label)}<select name="${name}">${options(values, selected, placeholder)}</select></label>`;
-  const formFooter = label => `<p data-form-error role="alert"></p><div><button class="button" type="submit">${label}</button></div>`;
+  const formFooter = label => `<p><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a></p><p data-form-error role="alert"></p><div><button class="button" type="submit">${label}</button></div>`;
 
   async function request(path, method = 'GET', body) {
     const headers = {};

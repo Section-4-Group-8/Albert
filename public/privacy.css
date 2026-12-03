@@ -1,0 +1,10 @@
+.privacy-content { max-width: 74ch; }
+.privacy-content > p + p { margin-top: 16px; }
+.privacy-updated { color: #52616b; font-size: .95rem; }
+.privacy-content section { margin-top: 32px; }
+.privacy-content h2 { font-size: 1.5rem; margin-bottom: 12px; }
+.privacy-content p { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .privacy-content section { margin-top: 24px; }
+  .privacy-content h2 { font-size: 1.3rem; }
+}
