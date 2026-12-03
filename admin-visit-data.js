@@ -72,9 +72,14 @@ async function browseVisits(filters, photos, limit, offset) {
 async function visitTotals() {
   const { rows: [totals] } = await getPool().query(`
     SELECT (SELECT count(*) FROM inquiry) AS inquiries,
-           (SELECT count(*) FROM field_entry f JOIN staff_user s ON s.staff_id = f.recorder_id
-            WHERE f.entry_type = 'visit'
-              AND COALESCE(f.recorder_role_at_visit, s.role) IN ('field_staff', 'editor')) AS field_visits
+           (SELECT count(*) FROM field_entry f JOIN staff_user recorder ON recorder.staff_id = f.recorder_id
+            WHERE f.entry_type IN ${recordedTypes}
+              AND COALESCE(to_jsonb(f)->>'recorder_role_at_visit', recorder.role) = 'field_staff'
+              AND EXISTS (
+                SELECT 1 FROM entry_revision r
+                WHERE r.entry_id = f.entry_id
+                  AND COALESCE(to_jsonb(r)->>'field_sync_state', 'accepted') = 'accepted'
+              )) AS field_visits
   `);
   return totals;
 }
