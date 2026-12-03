@@ -8,6 +8,7 @@
   const sections = {
     inquiries: { title: 'Inquiries', description: 'Review new requests, assign owners, and follow up.' },
     visits: { title: 'Field visits', description: 'Track visits and their review status.' },
+    'university-projects': { title: 'University Projects', description: 'Review applications, milestone progress, and funding.' },
     photos: { title: 'Field photos', description: 'Browse private visit photos and their consent records.' },
     businesses: { title: 'Businesses', description: 'Manage business profiles, map locations, and photos.' },
   };
@@ -29,6 +30,9 @@
     .filter(person => !owners || (person.active && ['admin', 'editor'].includes(person.role)) || person.staff_id === selected)
     .map(person => [person.staff_id, person.email]));
   const entryKind = { visit: 'Visit', people_served: 'People served', business_metrics: 'Business metrics' };
+  const universityStatuses = { submitted: 'Submitted', approved: 'Approved', rejected: 'Declined', withdrawn: 'Withdrawn' };
+  const fundingFormat = new Intl.NumberFormat('en-SB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const funding = (amount, currency) => esc(currency) + ' ' + fundingFormat.format(Number(amount));
   const projectLabel = item => item.opportunity_title || (item.university_project ? 'General university project inquiry' : '');
   const visitLocation = record => record.location_name || [record.latitude, record.longitude].filter(value => value != null).join(', ');
   const action = (label, command, record, extra = '') =>
@@ -98,7 +102,9 @@
     node('actions').innerHTML = section === 'inquiries'
       ? action('Add inquiry', 'new-inquiry', '') + `<a class="crm-secondary" id="crm-export" href="${apiPath}/inquiries/export">Export CSV</a>`
       : section === 'businesses' ? action('Add business', 'new-business', '')
-      : section === 'visits' ? '<a class="button" href="/admin/visits/new">Add visit</a>' : '<a class="crm-secondary" href="/admin/visits">Open visit review</a>';
+      : section === 'visits' ? '<a class="button" href="/admin/visits/new">Add visit</a>'
+      : section === 'university-projects' ? '<a class="crm-secondary" href="/admin/university-projects">Open university project review</a>'
+      : '<a class="crm-secondary" href="/admin/visits">Open visit review</a>';
     buildFilters();
     void loadResults();
   }
@@ -111,7 +117,9 @@
     }
     filters.hidden = false;
     const inquiry = section === 'inquiries';
-    const fields = [
+    const fields = section === 'university-projects'
+      ? [selectField('status', 'Status', universityStatuses, query.get('status'), 'All statuses')]
+      : [
       ...(inquiry ? [selectField('type', 'Type', choices.types, query.get('type'), 'All types')] : []),
       selectField('status', 'Status', inquiry ? { ...choices.status, overdue: 'Response overdue' } : choices.review,
         query.get('status'), 'All statuses'),
@@ -164,7 +172,7 @@
   function emptyMessage(current) {
     const message = query.size ? 'No records match these filters.' : {
       inquiries: 'No inquiries yet.', visits: 'No field visits have been recorded.', photos: 'No visit photos have been uploaded.',
-      businesses: 'No businesses yet.',
+      businesses: 'No businesses yet.', 'university-projects': 'No university project applications yet.',
     }[current];
     return `<p class="crm-empty">${message}</p>`;
   }
@@ -181,6 +189,20 @@
       <td data-label="Location">${esc(item.location || '—')}</td><td data-label="Start date">${tableDate(item.started_on) || '—'}</td>
       <td data-label="People employed">${esc(item.employees ?? '—')}</td><td data-label="Website">${item.is_public ? 'Published' : 'Unpublished'}</td>
       <td data-label="Actions">${action('Edit', 'edit-business', item.initiative_id)}</td></tr>`));
+    if (current === 'university-projects') {
+      return table(['Project', 'University', 'Status', 'Milestones', 'Funding', 'Submitted', 'Actions'], entries.map(item => `
+        <tr><td data-label="Project"><div><span class="crm-name">${esc(item.title)}</span>
+          <p class="crm-meta">${esc([item.team_name, item.title !== item.opportunity_title ? item.opportunity_title : ''].filter(Boolean).join(' · '))}</p></div></td>
+        <td data-label="University">${esc(item.university_name)}</td>
+        <td data-label="Status"><div>${badge(item.status, universityStatuses)}</div></td>
+        <td data-label="Milestones">${esc(item.milestone_count)}</td>
+        <td data-label="Funding"><div>${item.approved_currency_code
+          ? 'Approved ' + funding(item.approved_funding_total, item.approved_currency_code) +
+            '<br>Released ' + funding(item.released, item.approved_currency_code)
+          : 'Awaiting approval'}</div></td>
+        <td data-label="Submitted">${tableDate(item.submitted_on)}</td>
+        <td data-label="Actions"><a class="crm-secondary" href="/admin/university-projects/${esc(item.application_id)}">Open project</a></td></tr>`));
+    }
     if (current === 'photos') return photoCards(entries);
     if (current === 'visits') return table(['Record', 'Date', 'Field rep', 'Status', 'Actions'], entries.map(item => `
       <tr><td data-label="Record" data-sort-value="${esc(item.project)}"><div><span class="crm-name">${esc(item.project)}</span><p class="crm-meta">${esc([entryKind[item.entry_type], visitLocation(item)].filter(Boolean).join(" · "))}</p></div></td>

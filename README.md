@@ -9,7 +9,8 @@ Run the SQL as the database owner. For a new database, apply `database/schema.sq
 first. Then apply `database/site-integration.sql`, `database/admin-visits.sql`,
 `database/staff-invitations.sql`, `database/admin-crm.sql`, `database/university-inquiries.sql`,
 `database/visit-photo-names.sql`, `database/inquiry-submission-protection.sql`,
-`database/university-project-workflow.sql`, and `database/seed.sql` in that order. On an
+`database/university-project-workflow.sql`, `database/audit-logging.sql`,
+`database/university-milestone-editing.sql`, and `database/seed.sql` in that order. On an
 existing database, apply the missing migrations in the same order. Use a login with
 membership in `srca_app_role` for the web server.
 
@@ -37,7 +38,8 @@ See [CRM setup](CRM-setup.md) for the protected CRM tab and optional email deliv
 Apply `database/university-project-workflow.sql` as the database owner before
 deploying code with the new University Projects tab. It depends on
 `site-integration.sql`, `admin-crm.sql`, `university-inquiries.sql`, and
-`inquiry-submission-protection.sql`.
+`inquiry-submission-protection.sql`. Apply `database/audit-logging.sql` and then
+`database/university-milestone-editing.sql` before deploying editable milestones.
 
 Teams choose an open problem and submit an application without signing in at
 `/university-projects/apply`. Applications appear in **Admin → University Projects**
@@ -48,8 +50,10 @@ existing submission to a problem and carry its proposal into the application que
 Admins publish open problems. The default rubric scores community need, feasibility,
 sustainability, and measuring results equally on a 0–5 scale. Existing configured
 rubrics are preserved. Editors and admins can save scores and enter reports.
-An admin approves the application and budgets three milestones, accepts each
-report, and records money paid. A project appears in **Open problems** under
+An admin approves the application with one funded milestone. Admins can edit its
+plan, add milestones as the project progresses, accept reports, and record money paid.
+Editors and team leads can file reports as each milestone becomes available.
+The CRM **University Projects** tab lists the same applications alongside inquiries and visits. A project appears in **Open problems** under
 **Funded university projects** when a milestone report is accepted and a payment is recorded for that milestone.
 The public card shows the approved project name, open problem, university, and
 latest funded milestone. Staff record completed payments in the

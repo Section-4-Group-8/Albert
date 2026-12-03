@@ -6,6 +6,7 @@ const { checkCsrf, staffAccess } = require('../project-auth');
 const { requirePermission } = require('../staff-permissions');
 const { logServerError, responseError } = require('../request-errors');
 const visits = require('../admin-visit-data');
+const { projectsForCrm } = require('../university-data');
 const inquiries = require('./inquiries');
 const businesses = require('./businesses');
 const rules = require('./rules');
@@ -62,6 +63,12 @@ function registerCrmRoutes(app, route, send) {
   });
   api.get('/inquiries', async (req, res) => {
     sendPage(res, await inquiries.list(getPool(), req.query, pageSize + 1, pageOffset(req.query.page)));
+  });
+  api.get('/university-projects', async (req, res) => {
+    const status = req.query.status
+      ? rules.choice(req.query.status, ['submitted', 'approved', 'rejected', 'withdrawn'], 'status')
+      : null;
+    sendPage(res, await projectsForCrm(status, pageSize + 1, pageOffset(req.query.page)));
   });
   api.get('/inquiries/export', requirePermission('crm.export'), async (req, res) => {
     const items = await inquiries.list(getPool(), req.query);

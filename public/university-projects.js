@@ -1,14 +1,15 @@
-const plan = document.querySelector('[data-milestone-plan]');
-if (plan) {
-  const amounts = [...plan.querySelectorAll('[name="milestoneAmount"]')];
-  const currency = plan.querySelector('[name="currency"]');
-  const output = plan.querySelector('output');
-  const format = new Intl.NumberFormat('en-SB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const format = new Intl.NumberFormat('en-SB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+for (const form of document.querySelectorAll('[data-budget]')) {
+  const amount = form.elements.milestoneAmount;
+  const output = form.querySelector('output');
+  const current = Math.round(Number(form.dataset.budget) * 100);
+  const previous = Math.round(Number(form.dataset.previous) * 100);
   function updateBudget() {
-    const total = amounts.reduce((sum, field) => sum + Math.round((field.valueAsNumber || 0) * 100), 0);
-    output.value = 'Total planned funding ' + currency.value.toUpperCase() + ' ' + format.format(total / 100);
+    output.hidden = !amount.validity.valid;
+    if (output.hidden) return;
+    const change = Math.round(amount.valueAsNumber * 100) - previous;
+    output.value = 'Project funding after saving ' + form.dataset.currency + ' ' + format.format((current + change) / 100);
   }
-  plan.addEventListener('input', updateBudget);
-  output.hidden = false;
+  amount.addEventListener('input', updateBudget);
   updateBudget();
 }

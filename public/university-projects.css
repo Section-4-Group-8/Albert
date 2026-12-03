@@ -52,6 +52,10 @@
 .project-form .project-criterion { display: grid; align-content: start; min-width: 0; border: 1px solid #a9b6be; border-radius: var(--radius); }
 .project-criterion legend, .project-budget { font-weight: 700; }
 .staff-panel .project-form { padding: 0; }
+.project-report { display: grid; gap: 10px; padding: 16px; border-radius: var(--radius); background: var(--sand); }
+.project-report h4 { margin: 0; font-size: 1.05rem; }
+.project-report .project-form { background: transparent; }
+.project-milestones > section { scroll-margin-top: 1rem; }
 @media (max-width: 760px) {
   .project-grid { grid-template-columns: 1fr; }
 }

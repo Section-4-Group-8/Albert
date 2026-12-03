@@ -90,6 +90,12 @@ require.cache[require.resolve('../university-data')] = { exports: {
   async reviewScores() { return [{ application_review_id: '1', label:'Feasibility', weight: '1', score: '4', maximum_score: '5' }]; },
   async criteriaFor() { return [{ criterion_id: '1', label: 'Feasibility', maximum_score: '5', weight: '1' }]; },
   async recordReview() { calls.push(['university-review']); },
+  async addMilestone() { calls.push(['university-add']); return 2; },
+  async editMilestone() { calls.push(['university-edit']); return 1; },
+  async projectsForCrm(status, limit, offset) {
+    calls.push(['university-crm', status, limit, offset]);
+    return [{ application_id:'1', title:'Test project', status:'approved' }];
+  },
   async acceptReport() { calls.push(['university-accept']); },
   async recordRelease() { calls.push(['university-release']); },
   async saveReport() { calls.push(['university-report']); },
@@ -294,6 +300,8 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
       ['/admin/university-projects/1/score', ['admin', 'editor'].includes(role), 'university-score'],
       ['/admin/university-projects/1/milestones/1/report', ['admin', 'editor'].includes(role), 'university-report'],
       ['/admin/university-projects/1/review', role === 'admin', 'university-review'],
+      ['/admin/university-projects/1/milestones', role === 'admin', 'university-add'],
+      ['/admin/university-projects/1/milestones/1/edit', role === 'admin', 'university-edit'],
       ['/admin/university-projects/1/milestones/1/accept', role === 'admin', 'university-accept'],
       ['/admin/university-projects/1/milestones/1/release', role === 'admin', 'university-release'],
       ['/admin/staff/invite', role === 'admin', 'invite'],
@@ -319,11 +327,25 @@ for (const role of ['admin', 'editor', 'viewer', 'field_staff']) {
         status === 'submitted' && ['admin', 'editor'].includes(role));
       assert.equal(html.includes('action="/admin/university-projects/1/review"'), status === 'submitted' && role === 'admin');
       assert.equal(html.includes('action="/admin/university-projects/1/milestones/1/accept"'), status === 'approved' && role === 'admin');
+      assert.equal(html.includes('action="/admin/university-projects/1/milestones/1/edit"'), status === 'approved' && role === 'admin');
+      assert.equal(html.includes('action="/admin/university-projects/1/milestones"'), status === 'approved' && role === 'admin');
       if (role !== 'field_staff') assert.match(html, /aria-current="page">University Projects/);
     }
     applicationStatus = 'submitted';
   });
 }
+
+test('CRM university projects table is admin-only and paginates status-filtered applications', async () => {
+  for (const role of ['editor','viewer','field_staff']) {
+    assert.equal((await request('/admin/crm/api/university-projects', actor(role))).status, 403);
+  }
+  const admin = actor('admin');
+  const result = await request('/admin/crm/api/university-projects?status=approved&page=2', admin);
+  assert.equal(result.status, 200);
+  assert.deepEqual((await result.json()).items.map(item => item.application_id), ['1']);
+  assert.deepEqual(calls.at(-1), ['university-crm','approved',26,25]);
+  assert.equal((await request('/admin/crm/api/university-projects?status=invalid', admin)).status, 400);
+});
 
 test('staff home stays available if the inquiry query fails', async t => {
   t.mock.method(inquiryData, 'listOverdue', async () => {

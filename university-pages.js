@@ -2,11 +2,11 @@ const { getPool } = require('./db');
 const { staffPage } = require('./admin-pages');
 const { checkCsrf, registerAuth, sessions, signedIn, staffAccess } = require('./project-auth');
 const { can, requirePermission } = require('./staff-permissions');
-const { responseError } = require('./request-errors');
+const { logServerError, responseError } = require('./request-errors');
 const { displayDate, escapeHtml: h, httpError, paragraphs, recordId } = require('./site-data');
 const { applyPath, renderApplication, submitPublicApplication } = require('./university-intake');
 const {
-  acceptReport, allOpportunities, applications, createOpportunity, criteriaFor, fundedProjects,
+  acceptReport, addMilestone, allOpportunities, applications, createOpportunity, criteriaFor, editMilestone, fundedProjects,
   importInquiry, linkApplicantTeams, milestonesFor, opportunities, recordRelease, recordReview,
   reviewScores, saveReport, scoreApplication, submitApplication, unconvertedInquiries,
 } = require('./university-data');
@@ -120,54 +120,87 @@ function rubricSection(id, item, criteria, scores, req) {
   </section>`;
 }
 
-function planFields() {
-  return [1, 2, 3].map(number => `<fieldset class="project-criterion"><legend>Milestone ${number}</legend>
-    <label>Deliverable <input name="milestoneDeliverable" maxlength="500" required></label>
-    <label>Due date (optional) <input type="date" name="milestoneDue"></label>
-    <label>Planned funding <input type="number" name="milestoneAmount" min="0" max="999999999999.99" step="0.01" required></label>
-  </fieldset>`).join('');
+function milestoneFields(plan = {}, minimum = '0') {
+  return `<label>Deliverable <input name="milestoneDeliverable" maxlength="500" value="${h(plan.milestoneDeliverable)}" required></label>
+    <label>Due date (optional) <input type="date" name="milestoneDue" value="${h(plan.milestoneDue)}"></label>
+    <label>Planned funding <input type="number" name="milestoneAmount" min="${h(minimum)}" max="999999999999.99" step="0.01" value="${h(plan.milestoneAmount)}" required></label>`;
 }
 
-function approvalSection(id, item, scores, csrf) {
-  const latest = hidden('latestReview', scores.at(-1).application_review_id);
+function formError(feedback) {
+  return feedback ? `<p class="project-inquiry-error" role="alert">${h(feedback.message)}</p>` : '';
+}
+
+function approvalSection(id, item, scores, csrf, feedback) {
+  const draft = feedback?.body;
+  const latest = hidden('latestReview', draft?.latestReview ?? scores.at(-1).application_review_id);
   const approve = form(`${admin}/${id}/review`, csrf, hidden('decision', 'approved') + latest + `
-    <p>Set the deliverable and planned funding for each milestone. The three amounts make up the approved budget.</p>
-    <label class="project-name">Public project name <input name="publicTitle" maxlength="140" value="${h(item.title)}"></label>
-    <label class="project-currency">Currency code <input name="currency" maxlength="3" pattern="[A-Za-z]{3}" value="SBD" required></label>
-    <div class="staff-grid">${planFields()}</div><output class="project-budget" hidden></output>`,
-  'Approve and save milestones', 'data-milestone-plan');
+    ${formError(draft?.decision === 'approved' ? feedback : null)}
+    <p>Start with one deliverable and its funding. You can add more milestones after approval.</p>
+    <label class="project-name">Public project name <input name="publicTitle" maxlength="140" value="${h(draft?.publicTitle ?? item.title)}"></label>
+    <label class="project-currency">Currency code <input name="currency" maxlength="3" pattern="[A-Za-z]{3}" value="${h(draft?.currency ?? 'SBD')}" required></label>
+    <fieldset class="project-criterion"><legend>Milestone 1</legend>${milestoneFields(draft)}</fieldset>`,
+  'Approve and save milestone');
   const decline = form(`${admin}/${id}/review`, csrf, hidden('decision', 'rejected') + latest, 'Decline application');
-  return `<section class="staff-panel staff-stack" aria-labelledby="application-decision">
-    <h2 id="application-decision">Decision and milestone plan</h2>${approve}
-    <details class="project-disclosure"><summary>Decline this application</summary>
+  return `<section class="staff-panel staff-stack" id="application-decision" aria-labelledby="decision-title">
+    <h2 id="decision-title">Decision and milestone plan</h2>${approve}
+    <details class="project-disclosure"${draft?.decision === 'rejected' ? ' open' : ''}><summary>Decline this application</summary>
+      ${formError(draft?.decision === 'rejected' ? feedback : null)}
       <p>Declining closes this application without approving funding.</p>${decline}
     </details>
   </section>`;
 }
 
 function milestonePlaceholder(status) {
-  const text = status === 'submitted' ? 'Available when an admin approves the milestone plan.' : 'No milestone plan was approved.';
-  return `<div class="staff-grid">${[1, 2, 3].map(number => `<section class="staff-panel staff-stack">
-    <h3>Milestone ${number}</h3><p>${text}</p></section>`).join('')}</div>`;
+  if (status !== 'submitted') return '';
+  return '<section class="staff-panel staff-stack"><h2>Milestones and progress reports</h2>' +
+    '<p>The first milestone and its progress report form appear after an admin approves this application.</p></section>';
 }
 
-function milestoneMarkup(items, id, csrf, reviewing, { mayReport = false, mayManage = false } = {}) {
+function budgetPreview(total, previous, currency) {
+  return `data-budget="${h(total)}" data-previous="${h(previous)}" data-currency="${h(currency.trim())}"`;
+}
+
+function addMilestoneForm(id, item, milestones, csrf, feedback) {
+  const lastId = milestones.at(-1)?.milestone_id || '0';
+  const draft = feedback?.body;
+  return `<details class="staff-panel project-disclosure" id="add-milestone"${feedback ? ' open' : ''}>
+    <summary>Add milestone</summary>
+    ${form(`${admin}/${id}/milestones`, csrf, hidden('latestMilestone', draft?.latestMilestone ?? lastId) +
+      formError(feedback) + milestoneFields(draft) + '<output class="project-budget" hidden></output>',
+    'Save new milestone', budgetPreview(item.approved_funding_total, '0', item.approved_currency_code))}
+  </details>`;
+}
+
+function editMilestoneForm(route, item, csrf, project, feedback) {
+  const plan = feedback?.body || {
+    milestoneDeliverable: item.deliverable, milestoneDue: item.due_on, milestoneAmount: item.planned_amount,
+  };
+  return `<details class="project-disclosure"${feedback ? ' open' : ''}><summary>Edit milestone</summary>
+    ${form(route + '/edit', csrf, hidden('revision', plan.revision ?? item.revision) + formError(feedback) +
+      milestoneFields(plan, item.released) + '<output class="project-budget" hidden></output>',
+    'Save milestone changes', budgetPreview(project.approved_funding_total, item.planned_amount, item.currency_code))}
+  </details>`;
+}
+
+function milestoneMarkup(items, id, csrf, reviewing, { mayReport, mayManage, project, feedback }) {
   if (!items.length) return '<p>Milestones have yet to be scheduled.</p>';
   let ready = true;
   return `<div class="project-milestones">${items.map(item => {
     let actions = '';
+    const issue = feedback?.milestoneId === item.milestone_id ? feedback : null;
     const route = `${reviewing ? admin : team + '/applications'}/${id}/milestones/${h(item.milestone_id)}`;
     if (ready && !item.complete) {
       if (mayReport && !item.report_id) {
         actions = form(route + '/report', csrf,
-          '<label>Progress report <textarea name="report" placeholder="Describe work completed, results and next steps" maxlength="3000" rows="5" required></textarea></label>',
+          `<label>Write a progress report
+            <textarea name="report" placeholder="Describe work completed, results and next steps" maxlength="3000" rows="5" required>${h(issue?.body.report)}</textarea></label>`,
           'Submit progress report');
       } else if (mayManage && item.report_id && !item.accepted_at) {
         actions = form(route + '/accept', csrf, hidden('reportId', item.report_id), 'Accept progress report');
       } else if (mayManage && item.accepted_at) {
         const remaining = (Number(item.planned_amount) - Number(item.released)).toFixed(2);
-        actions = form(route + '/release', csrf, hidden('released', item.released) + `
-          <label>Amount already paid <input type="number" name="amount" min="0.01" max="${remaining}" step="0.01" required></label>
+        actions = form(route + '/release', csrf, hidden('released', issue?.body.released ?? item.released) + `
+          <label>Amount already paid <input type="number" name="amount" min="0.01" max="${remaining}" step="0.01" value="${h(issue?.body.amount)}" required></label>
           <p>Record payments once they have been made. Remaining ${money(remaining, item.currency_code)}.</p>`,
         'Record funding release');
       }
@@ -176,15 +209,20 @@ function milestoneMarkup(items, id, csrf, reviewing, { mayReport = false, mayMan
     const status = item.complete ? 'Complete' : item.accepted_at ? paymentStatus
       : item.report_id ? 'Report awaiting review' : ready ? 'Ready for progress report' : 'Waiting for earlier milestones';
     ready = ready && item.complete;
-    return `<section class="staff-panel staff-stack" aria-labelledby="milestone-${h(item.milestone_number)}">
-      <div class="staff-heading"><h3 id="milestone-${h(item.milestone_number)}">Milestone ${h(item.milestone_number)}</h3>
+    return `<section id="milestone-${h(item.milestone_number)}" class="staff-panel staff-stack" aria-labelledby="milestone-title-${h(item.milestone_number)}">
+      <div class="staff-heading"><h3 id="milestone-title-${h(item.milestone_number)}">Milestone ${h(item.milestone_number)}</h3>
         <span class="staff-status${item.complete ? ' approved' : ''}">${status}</span></div>
       <p>${h(item.deliverable)}</p>
       ${item.due_on ? `<p>Due ${displayDate(item.due_on)}</p>` : ''}
       <dl class="project-funding"><div><dt>Planned funding</dt><dd>${money(item.planned_amount, item.currency_code)}</dd></div>
         <div><dt>Funding released</dt><dd>${money(item.released, item.currency_code)}</dd></div></dl>
-      ${item.report_id ? `<details class="project-disclosure"><summary>Read progress report</summary>${paragraphs(item.body)}</details>` : ''}
-      ${actions}
+      <div class="project-report">
+        <h4>Progress report</h4>
+        ${issue?.action !== 'edit' ? formError(issue) : ''}
+        ${item.report_id ? paragraphs(item.body) : !actions ? '<p>No report submitted yet.</p>' : ''}
+        ${actions}
+      </div>
+      ${mayManage ? editMilestoneForm(route, item, csrf, project, issue?.action === 'edit' ? issue : null) : ''}
     </section>`;
   }).join('')}</div>`;
 }
@@ -286,7 +324,7 @@ function registerUniversityRoutes(app, { readView, renderPage, layout = readView
       .replace('{{earlierInquiries}}', () => earlierInquiries(earlier, projects, req.session.csrf)));
   });
 
-  async function detail(req, res, reviewing) {
+  async function detail(req, res, reviewing, feedback = null) {
     const id = recordId(req.params.id);
     const [item] = await applications({ id, subject: reviewing ? null : req.identity.sub });
     if (!item) throw httpError(404, 'Application not found.');
@@ -298,15 +336,19 @@ function registerUniversityRoutes(app, { readView, renderPage, layout = readView
       reviewing && mayReport && item.status === 'submitted' ? criteriaFor(getPool(), item.opportunity_id) : [],
     ]);
     const canApprove = mayManage && item.status === 'submitted' && scores.length;
+    const inlineFeedback = feedback?.action === 'review' && canApprove
+      || feedback?.action === 'add' && item.status === 'approved'
+      || feedback?.milestoneId && milestones.some(milestone => milestone.milestone_id === feedback.milestoneId);
     const plans = item.status === 'approved' ? `<section class="staff-stack" aria-labelledby="application-milestones">
       <h2 id="application-milestones">Milestones</h2>
       <p>Approved funding ${money(item.approved_funding_total, item.approved_currency_code)}</p>
-      ${milestoneMarkup(milestones, id, req.session.csrf, reviewing, { mayReport, mayManage })}
+      ${milestoneMarkup(milestones, id, req.session.csrf, reviewing, { mayReport, mayManage, project: item, feedback })}
+      ${mayManage ? addMilestoneForm(id, item, milestones, req.session.csrf, feedback?.action === 'add' ? feedback : null) : ''}
     </section>` : '';
     if (reviewing) {
-      const body = `<p><a href="${admin}">Back to university applications</a></p>
-        ${applicationOverview(item)}${rubricSection(id, item, criteria, scores, req)}
-        ${plans || (canApprove ? approvalSection(id, item, scores, req.session.csrf) : milestonePlaceholder(item.status))}`;
+      const body = `<p><a href="${admin}">Back to university applications</a>${feedback ? ` · <a href="${admin}/${id}">Reload latest application</a>` : ''}</p>
+        ${!inlineFeedback ? formError(feedback) : ''}${applicationOverview(item)}${rubricSection(id, item, criteria, scores, req)}
+        ${plans || (canApprove ? approvalSection(id, item, scores, req.session.csrf, feedback?.action === 'review' ? feedback : null) : milestonePlaceholder(item.status))}`;
       return sendStaff(req, res, item.title, body);
     }
     return send(res, item.title, `<main id="main-content" class="project-board" tabindex="-1">
@@ -328,31 +370,38 @@ function registerUniversityRoutes(app, { readView, renderPage, layout = readView
   app.get(team + '/applications/:id', sessions, signedIn, linkTeam, (req, res) => detail(req, res, false));
   app.get(admin + '/:id', staffAccess, requirePermission('university.read'), (req, res) => detail(req, res, true));
 
-  for (const [action, permission, handler] of [
-    ['score', 'university.review', scoreApplication], ['review', 'university.manage', recordReview],
-  ]) {
-    app.post(`${admin}/:id/${action}`, staffAccess, requirePermission(permission), checkCsrf, async (req, res) => {
+  function staffWrite(action, handler, location) {
+    return async (req, res) => {
       const id = recordId(req.params.id);
-      await handler(id, req.staffId, req.body);
-      res.redirect(303, admin + '/' + id);
-    });
+      const milestoneId = req.params.milestone ? recordId(req.params.milestone) : null;
+      try {
+        const number = await handler(req, id, milestoneId);
+        res.redirect(303, admin + '/' + id + (number ? '#milestone-' + number : location));
+      } catch (error) {
+        const { status, message } = responseError(error);
+        if (![400, 409, 500].includes(status)) throw error;
+        if (status === 500) logServerError(error, 'University project save failed:');
+        await detail(req, res.status(status), true, { action, message, milestoneId, body: req.body ?? {} });
+      }
+    };
   }
+  app.post(admin + '/:id/score', staffAccess, requirePermission('university.review'), checkCsrf,
+    staffWrite('score', (req, id) => scoreApplication(id, req.staffId, req.body), '#application-rubric'));
+  app.post(admin + '/:id/review', staffAccess, requirePermission('university.manage'), checkCsrf,
+    staffWrite('review', (req, id) => recordReview(id, req.staffId, req.body),
+      '#application-milestones'));
+  app.post(admin + '/:id/milestones', staffAccess, requirePermission('university.manage'), checkCsrf,
+    staffWrite('add', (req, id) => addMilestone(id, req.staffId, req.body), '#application-milestones'));
   app.post(team + '/applications/:id/milestones/:milestone/report', sessions, signedIn, checkCsrf, linkTeam, async (req, res) => {
     const id = recordId(req.params.id);
-    await saveReport(id, recordId(req.params.milestone), req.identity.sub, req.body);
-    res.redirect(303, team + '/applications/' + id);
+    const number = await saveReport(id, recordId(req.params.milestone), req.identity.sub, req.body);
+    res.redirect(303, team + '/applications/' + id + '#milestone-' + number);
   });
-  app.post(admin + '/:id/milestones/:milestone/report', staffAccess, requirePermission('university.review'), checkCsrf, async (req, res) => {
-    const id = recordId(req.params.id);
-    await saveReport(id, recordId(req.params.milestone), null, req.body, req.staffId);
-    res.redirect(303, admin + '/' + id);
-  });
-  for (const [action, handler] of [['accept', acceptReport], ['release', recordRelease]]) {
-    app.post(`${admin}/:id/milestones/:milestone/${action}`, staffAccess, requirePermission('university.manage'), checkCsrf, async (req, res) => {
-      const id = recordId(req.params.id);
-      await handler(id, recordId(req.params.milestone), req.staffId, req.body);
-      res.redirect(303, admin + '/' + id);
-    });
+  app.post(admin + '/:id/milestones/:milestone/report', staffAccess, requirePermission('university.review'), checkCsrf,
+    staffWrite('report', (req, id, milestone) => saveReport(id, milestone, null, req.body, req.staffId), '#application-milestones'));
+  for (const [action, handler] of [['edit', editMilestone], ['accept', acceptReport], ['release', recordRelease]]) {
+    app.post(`${admin}/:id/milestones/:milestone/${action}`, staffAccess, requirePermission('university.manage'), checkCsrf,
+      staffWrite(action, (req, id, milestone) => handler(id, milestone, req.staffId, req.body), '#application-milestones'));
   }
 }
 

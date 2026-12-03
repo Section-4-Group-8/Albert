@@ -118,6 +118,29 @@ async function applications({ subject = null, id = null } = {}) {
   return rows;
 }
 
+async function projectsForCrm(status, limit, offset) {
+  const { rows } = await getPool().query(`
+    SELECT a.application_id, COALESCE(a.public_title, o.title) AS title, o.title AS opportunity_title,
+           t.team_name, t.university_name, a.status, a.submitted_at::date::text AS submitted_on,
+           a.approved_funding_total, a.approved_currency_code, progress.milestone_count, progress.released
+    FROM public.application a
+    JOIN public.opportunity o USING (opportunity_id)
+    JOIN public.student_team t USING (team_id)
+    CROSS JOIN LATERAL (
+      SELECT count(*)::int AS milestone_count, COALESCE(sum(payment.amount), 0)::text AS released
+      FROM public.milestone m
+      LEFT JOIN LATERAL (
+        SELECT sum(amount) AS amount FROM public.funding_release WHERE milestone_id=m.milestone_id
+      ) payment ON true
+      WHERE m.application_id=a.application_id
+    ) progress
+    WHERE ($1::text IS NULL OR a.status=$1)
+    ORDER BY a.submitted_at DESC, a.application_id DESC
+    LIMIT $2 OFFSET $3
+  `, [status, limit, offset]);
+  return rows;
+}
+
 async function criteriaFor(client, opportunityId) {
   const { rows } = await client.query(`
     SELECT criterion_id, label, weight, maximum_score
@@ -140,11 +163,11 @@ async function reviewScores(id) {
 async function milestonesFor(id) {
   const { rows } = await getPool().query(`
     SELECT m.milestone_id, m.milestone_number, m.deliverable, m.due_on::text, m.planned_amount,
-           m.currency_code, r.report_id, r.body, r.accepted_at, r.submitted_by, COALESCE(f.released, 0)::text AS released,
+           m.currency_code, m.revision, r.report_id, r.body, r.accepted_at, COALESCE(f.released, 0)::text AS released,
            (r.accepted_at IS NOT NULL AND COALESCE(f.released, 0) >= m.planned_amount) AS complete
     FROM milestone m
     LEFT JOIN LATERAL (
-      SELECT p.report_id, p.body, p.accepted_at, p.submitted_by FROM progress_report p
+      SELECT p.report_id, p.body, p.accepted_at FROM progress_report p
       WHERE p.milestone_id = m.milestone_id ORDER BY p.submitted_at DESC, p.report_id DESC LIMIT 1
     ) r ON true
     LEFT JOIN LATERAL (
@@ -210,25 +233,31 @@ function dateValue(value, label) {
   return due;
 }
 
-function milestonesFrom(body) {
-  const { milestoneDeliverable, milestoneDue, milestoneAmount } = body;
-  if (![milestoneDeliverable, milestoneDue, milestoneAmount].every(items => Array.isArray(items) && items.length === 3)) {
-    throw httpError(400, 'Enter exactly three milestones.');
-  }
-  return milestoneDeliverable.map((value, index) => ({
-    deliverable: input(value, 'milestone deliverable', 500),
-    due: dateValue(milestoneDue[index], 'milestone due date'),
-    amount: decimal(milestoneAmount[index], 'milestone amount'),
-  }));
+function milestoneValues(body) {
+  if (Array.isArray(body.milestoneDeliverable)) throw httpError(409, 'This milestone form has changed. Reload the application to use the current form.');
+  return {
+    deliverable: input(body.milestoneDeliverable, 'milestone deliverable', 500),
+    due: dateValue(body.milestoneDue, 'milestone due date'),
+    amount: decimal(body.milestoneAmount, 'milestone funding amount'),
+  };
 }
 
-function totalBudget(milestones) {
-  const cents = milestones.reduce((sum, { amount }) => {
-    const [whole, fractional = ''] = amount.split('.');
-    return sum + BigInt(whole) * 100n + BigInt(fractional.padEnd(2, '0'));
-  }, 0n);
-  if (cents > 99999999999999n) throw httpError(400, 'The total approved funding is too large.');
-  return (cents / 100n) + '.' + String(cents % 100n).padStart(2, '0');
+function cents(value) {
+  const [whole, fractional = ''] = value.split('.');
+  return BigInt(whole) * 100n + BigInt(fractional.padEnd(2, '0'));
+}
+
+function budgetValue(total) {
+  if (total < 0n || total > 99999999999999n) throw httpError(400, 'The resulting approved funding total is outside the supported range.');
+  return (total / 100n) + '.' + String(total % 100n).padStart(2, '0');
+}
+
+async function insertMilestone(client, id, number, milestone, currency) {
+  const { rows: [item] } = await client.query(`
+    INSERT INTO milestone (application_id, milestone_number, deliverable, due_on, planned_amount, currency_code)
+    VALUES ($1, $2, $3, $4, $5, $6) RETURNING milestone_id
+  `, [id, number, milestone.deliverable, milestone.due, milestone.amount, currency]);
+  return item.milestone_id;
 }
 
 async function lockSubmitted(client, id, expectedReview) {
@@ -238,12 +267,14 @@ async function lockSubmitted(client, id, expectedReview) {
   if (!application) throw httpError(404, 'Application not found.');
   if (application.status !== 'submitted') throw httpError(409, 'A decision has already been recorded.');
   const { rows: [review] } = await client.query(`
-    SELECT application_review_id FROM application_review WHERE application_id=$1
-    ORDER BY reviewed_at DESC, application_review_id DESC LIMIT 1
+    SELECT r.application_review_id, (SELECT count(*)::int FROM criterion_score s
+      WHERE s.application_review_id=r.application_review_id) AS criterion_count
+    FROM application_review r WHERE r.application_id=$1
+    ORDER BY r.reviewed_at DESC, r.application_review_id DESC LIMIT 1
   `, [id]);
   const latestReview = review?.application_review_id || '0';
   if (latestReview !== expectedReview) throw httpError(409, 'Another reviewer saved scores. Reload this application before continuing.');
-  return { ...application, latestReview };
+  return { ...application, latestReview, criterionCount: review?.criterion_count ?? 0 };
 }
 
 async function scoreApplication(id, staffId, body) {
@@ -277,42 +308,111 @@ async function recordReview(id, staffId, body) {
   const publicTitle = approved ? input(body.publicTitle, 'public project name', 140, false) : null;
   const currency = approved ? input(body.currency, 'currency code', 3).toUpperCase() : null;
   if (approved && !/^[A-Z]{3}$/.test(currency)) throw httpError(400, 'Enter a three-letter currency code.');
-  const milestones = approved ? milestonesFrom(body) : [];
-  const budget = approved ? totalBudget(milestones) : null;
+  const milestone = approved ? milestoneValues(body) : null;
+  const budget = milestone?.amount ?? null;
 
   await transaction(async client => {
-    const { latestReview } = await lockSubmitted(client, id, body.latestReview);
+    const { latestReview, criterionCount } = await lockSubmitted(client, id, body.latestReview);
     if (latestReview === '0') throw httpError(409, 'Save a rubric review before recording a decision.');
     await client.query(`
       UPDATE application SET status = $2, approved_funding_total = $3, approved_currency_code = $4,
         decided_by = $5, decided_at = now(), public_title = $6 WHERE application_id = $1
     `, [id, decision, budget, currency, staffId, publicTitle]);
-    for (const [index, milestone] of milestones.entries()) {
-      await client.query(`
-        INSERT INTO milestone (application_id, milestone_number, deliverable, due_on, planned_amount, currency_code)
-        VALUES ($1, $2, $3, $4, $5, $6)
-      `, [id, index + 1, milestone.deliverable, milestone.due, milestone.amount, currency]);
-    }
+    if (milestone) await insertMilestone(client, id, 1, milestone, currency);
     await recordAudit(client, staffId, 'university_application_reviewed', 'application', id, {
       decision,
       approved_amount: approved ? budget : null,
       currency,
-      rubric_criteria_count: scores.length,
-      milestones_created: milestones.length,
+      rubric_criteria_count: criterionCount,
+      milestones_created: milestone ? 1 : 0,
     });
   });
 }
 
-async function lockMilestone(client, id, milestoneId, subject = null) {
+async function lockApproved(client, id, subject = null) {
   const { rows: [application] } = await client.query(`
-    SELECT a.status FROM application a LEFT JOIN student_team_identity identity USING (team_id)
+    SELECT a.status, a.approved_funding_total, a.approved_currency_code
+    FROM application a LEFT JOIN student_team_identity identity USING (team_id)
     WHERE a.application_id = $1 AND ($2::text IS NULL OR identity.identity_provider_subject = $2)
     FOR UPDATE OF a
   `, [id, subject]);
   if (!application) throw httpError(404, 'Application not found.');
   if (application.status !== 'approved') throw httpError(409, 'Milestones become available after approval.');
+  return application;
+}
+
+async function updateBudget(client, id, total) {
+  await client.query('UPDATE application SET approved_funding_total=$2 WHERE application_id=$1',
+    [id, budgetValue(total)]);
+}
+
+async function addMilestone(id, staffId, body) {
+  const plan = milestoneValues(body);
+  return transaction(async client => {
+    const application = await lockApproved(client, id);
+    const { rows: [latest] } = await client.query(`
+      SELECT milestone_id, milestone_number FROM milestone WHERE application_id=$1
+      ORDER BY milestone_number DESC LIMIT 1
+    `, [id]);
+    if ((latest?.milestone_id || '0') !== body.latestMilestone) {
+      throw httpError(409, 'The milestone list changed. Reload the application before adding another milestone.');
+    }
+    const newTotal = cents(application.approved_funding_total) + cents(plan.amount);
+    await updateBudget(client, id, newTotal);
+    const number = (latest?.milestone_number ?? 0) + 1;
+    const milestoneId = await insertMilestone(client, id, number, plan, application.approved_currency_code);
+    await recordAudit(client, staffId, 'university_milestone_added', 'milestone', milestoneId,
+      { application_id: id, milestone_number: number, planned_amount: plan.amount, due_on: plan.due });
+    return number;
+  });
+}
+
+async function editMilestone(id, milestoneId, staffId, body) {
+  const plan = milestoneValues(body);
+  return transaction(async client => {
+    const application = await lockApproved(client, id);
+    const { rows: [current] } = await client.query(`
+      SELECT m.milestone_number, m.deliverable, m.due_on::text, m.planned_amount, m.revision::text,
+        (SELECT COALESCE(sum(amount),0)::text FROM funding_release f WHERE f.milestone_id=m.milestone_id) AS paid,
+        EXISTS (SELECT FROM progress_report p WHERE p.milestone_id=m.milestone_id AND p.accepted_at IS NOT NULL) AS report_accepted,
+        EXISTS (SELECT FROM milestone later JOIN progress_report p USING (milestone_id)
+          WHERE later.application_id=m.application_id AND later.milestone_number>m.milestone_number) AS later_report
+      FROM milestone m WHERE m.application_id=$1 AND m.milestone_id=$2
+    `, [id, milestoneId]);
+    if (!current) throw httpError(404, 'Milestone not found.');
+    if (current.revision !== body.revision) throw httpError(409, 'This milestone changed. Reload the application before saving edits.');
+    const paid = cents(current.paid);
+    const oldAmount = cents(current.planned_amount);
+    const newAmount = cents(plan.amount);
+    if (newAmount < paid) throw httpError(400, 'Planned funding must cover the payments already recorded.');
+    if (current.report_accepted && paid >= oldAmount && newAmount > paid && current.later_report) {
+      throw httpError(409, 'A later milestone already has progress recorded. Add new funding to a later milestone.');
+    }
+    if (oldAmount === newAmount && plan.deliverable === current.deliverable && plan.due === current.due_on) {
+      return current.milestone_number;
+    }
+    const newTotal = cents(application.approved_funding_total) + newAmount - oldAmount;
+    // The database checks the sum of milestone amounts against the application budget on each write.
+    if (newAmount > oldAmount) await updateBudget(client, id, newTotal);
+    await client.query(`
+      UPDATE milestone SET deliverable=$3, due_on=$4, planned_amount=$5, revision=revision+1
+      WHERE application_id=$1 AND milestone_id=$2
+    `, [id, milestoneId, plan.deliverable, plan.due, plan.amount]);
+    if (newAmount < oldAmount) await updateBudget(client, id, newTotal);
+    await recordAudit(client, staffId, 'university_milestone_updated', 'milestone', milestoneId, {
+      application_id: id, milestone_number: current.milestone_number,
+      previous_amount: current.planned_amount, planned_amount: plan.amount,
+      previous_due_on: current.due_on, due_on: plan.due,
+      deliverable_changed: plan.deliverable !== current.deliverable,
+    });
+    return current.milestone_number;
+  });
+}
+
+async function lockMilestone(client, id, milestoneId, subject = null) {
+  await lockApproved(client, id, subject);
   const { rows: [milestone] } = await client.query(`
-    SELECT m.milestone_id,
+    SELECT m.milestone_id, m.milestone_number,
       NOT EXISTS (
         SELECT 1 FROM milestone earlier WHERE earlier.application_id = m.application_id
           AND earlier.milestone_number < m.milestone_number
@@ -328,20 +428,21 @@ async function lockMilestone(client, id, milestoneId, subject = null) {
 
 async function saveReport(id, milestoneId, subject, body, staffId = null) {
   const report = input(body.report, 'progress report', 3000);
-  await transaction(async client => {
-    await lockMilestone(client, id, milestoneId, subject);
+  return transaction(async client => {
+    const milestone = await lockMilestone(client, id, milestoneId, subject);
     const { rowCount } = await client.query(`
       INSERT INTO progress_report (milestone_id, body, submitted_by)
       SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM progress_report WHERE milestone_id = $1)
     `, [milestoneId, report, staffId]);
     if (!rowCount) throw httpError(409, 'A report has already been submitted for this milestone.');
+    return milestone.milestone_number;
   });
 }
 
 async function acceptReport(id, milestoneId, staffId, body) {
   const reportId = recordId(body.reportId);
-  await transaction(async client => {
-    await lockMilestone(client, id, milestoneId);
+  return transaction(async client => {
+    const milestone = await lockMilestone(client, id, milestoneId);
     const { rowCount } = await client.query(`
       UPDATE progress_report SET accepted_by = $3, accepted_at = now()
       WHERE report_id = $1 AND milestone_id = $2 AND accepted_at IS NULL
@@ -349,6 +450,7 @@ async function acceptReport(id, milestoneId, staffId, body) {
     if (!rowCount) throw httpError(409, 'This report was already accepted or is no longer available.');
     await recordAudit(client, staffId, 'university_report_accepted', 'progress_report', reportId,
       { application_id: id, milestone_id: milestoneId });
+    return milestone.milestone_number;
   });
 }
 
@@ -356,8 +458,8 @@ async function recordRelease(id, milestoneId, staffId, body) {
   const amount = decimal(body.amount, 'release amount');
   const expected = decimal(body.released, 'previously released amount');
   if (Number(amount) <= 0) throw httpError(400, 'Enter a release amount greater than zero.');
-  await transaction(async client => {
-    await lockMilestone(client, id, milestoneId);
+  return transaction(async client => {
+    const milestone = await lockMilestone(client, id, milestoneId);
     const { rowCount, rows } = await client.query(`
       INSERT INTO funding_release (milestone_id, released_by, amount)
       SELECT $1, $2, $3::numeric
@@ -368,11 +470,12 @@ async function recordRelease(id, milestoneId, staffId, body) {
     if (!rowCount) throw httpError(409, 'Accept the report or reload the updated release balance before continuing.');
     await recordAudit(client, staffId, 'university_funding_released', 'funding_release', rows[0].release_id,
       { application_id: id, milestone_id: milestoneId, amount });
+    return milestone.milestone_number;
   });
 }
 
 module.exports = {
-  acceptReport, allOpportunities, applications, createOpportunity, criteriaFor, fundedProjects,
-  importInquiry, linkApplicantTeams, milestonesFor, opportunities, recordRelease, recordReview,
+  acceptReport, addMilestone, allOpportunities, applications, createOpportunity, criteriaFor, editMilestone, fundedProjects,
+  importInquiry, linkApplicantTeams, milestonesFor, opportunities, projectsForCrm, recordRelease, recordReview,
   reviewScores, saveReport, scoreApplication, submitApplication, unconvertedInquiries,
 };
