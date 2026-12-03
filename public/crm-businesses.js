@@ -1,6 +1,85 @@
 (() => {
   const { esc } = window.srcaFields;
   const { compressedJpeg } = window.srcaPhotoUpload;
+  const number = new Intl.NumberFormat('en-SB');
+  const currency = new Intl.NumberFormat('en-SB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const month = new Intl.DateTimeFormat('en-SB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const count = value => value == null ? '—' : number.format(Number(value));
+  const revenue = item => item.monthly_revenue == null ? '—'
+    : `${esc(item.currency_code)} ${currency.format(Number(item.monthly_revenue))}`;
+  const reportingMonth = item => item.reporting_month ? month.format(new Date(item.reporting_month)) : '—';
+
+  function activitySummary(item, type, tableDate) {
+    const facts = [
+      ['Visits logged', count(item.visit_count)],
+      ['Last visit', tableDate(item.last_visit_on) || '—'],
+      ['Latest people served', count(item.people_served)],
+      ['People served record date', tableDate(item.people_served_on) || '—'],
+    ];
+    if (type === 'businesses') facts.push(
+      ['Latest reporting month', reportingMonth(item)],
+      ['People employed', count(item.employees)],
+      ['Hours worked', count(item.hours)],
+      ['Monthly revenue', revenue(item)],
+    );
+    return `<section aria-labelledby="crm-profile-activity">
+      <h3 id="crm-profile-activity">Visits and metrics</h3>
+      <dl class="crm-profile-facts">${facts.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+      <p class="crm-meta">Visit totals count logged visits. Standalone metric reports appear in the history.</p>
+      <details data-activity><summary>Visit and metrics history</summary>
+        <p class="crm-meta" data-activity-status role="status"></p>
+        <div data-activity-results></div>
+        <div class="crm-row-actions">
+          <button type="button" class="crm-secondary" data-activity-prev hidden>Previous</button>
+          <button type="button" class="crm-secondary" data-activity-next hidden>Next</button>
+        </div>
+      </details>
+    </section>`;
+  }
+
+  function bindActivity(section, item, type, { request, table, tableDate, choices }) {
+    const details = section.querySelector('[data-activity]');
+    const status = details.querySelector('[data-activity-status]');
+    const results = details.querySelector('[data-activity-results]');
+    const previous = details.querySelector('[data-activity-prev]');
+    const next = details.querySelector('[data-activity-next]');
+    const business = type === 'businesses';
+    let page = 0;
+    async function load(target) {
+      previous.disabled = next.disabled = true;
+      status.textContent = 'Loading visit and metrics history.';
+      try {
+        const { items, more } = await request('/visits?' + new URLSearchParams({ initiative: item.initiative_id, page: target }));
+        const headings = ['Date', 'Type', 'Location', 'Recorded by', 'Status', 'People served'];
+        if (business) headings.push('Reporting month', 'People employed', 'Hours worked', 'Monthly revenue');
+        headings.push('Actions');
+        results.innerHTML = items.length ? table(headings, items.map(entry => {
+          const values = [
+            tableDate(entry.observed_on),
+            esc(({ visit: 'Visit', people_served: 'People served', business_metrics: 'Business metrics' })[entry.entry_type]),
+            esc(entry.location_name || [entry.latitude, entry.longitude].filter(value => value != null).join(', ') || '—'),
+            esc(entry.recorder),
+            esc(choices.review[entry.status]),
+            count(entry.people_served),
+          ];
+          if (business) values.push(reportingMonth(entry), count(entry.employees), count(entry.hours), revenue(entry));
+          values.push(`<a href="/admin/visits/${esc(entry.entry_id)}">Open record</a>`);
+          return `<tr>${values.map((value, index) => `<td data-label="${headings[index]}">${value}</td>`).join('')}</tr>`;
+        })) : '';
+        page = target;
+        status.textContent = items.length ? `Page ${page}` : 'No visits or metrics recorded.';
+        previous.hidden = page === 1;
+        next.hidden = !more;
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        previous.disabled = next.disabled = false;
+      }
+    }
+    details.addEventListener('toggle', () => { if (details.open && !page && !next.disabled) void load(1); });
+    previous.addEventListener('click', () => load(page - 1));
+    next.addEventListener('click', () => load(page + 1));
+  }
 
   function photoChoice(photo, selected) {
     return `<label class="crm-photo-choice">
@@ -33,11 +112,14 @@
       : `<p class="crm-meta"><a href="/impact">View Impact Map</a>${item.crm_published ? '' : ' · Published through visit review'}</p>`}`;
   }
 
-  async function edit(type, id, { request, showDialog, textField, formFooter, bind, saved }) {
+  async function edit(type, id, helpers) {
+    const { request, showDialog, textField, formFooter, bind, saved, tableDate } = helpers;
     const label = type === 'businesses' ? 'Business' : 'Project';
     const path = '/' + type + (id ? '/' + id : '');
     const item = id ? await request(path) : { photos: [] };
-    showDialog(id ? item.name : 'Add ' + label.toLowerCase(), `<form id="crm-profile-form">
+    showDialog(id ? item.name : 'Add ' + label.toLowerCase(), `
+      ${id ? activitySummary(item, type, tableDate) : ''}
+      <form id="crm-profile-form">
       ${profileFields(item, textField, type)}
       <section><h3>${label} photos</h3>
         <div data-business-photos class="crm-photo-picker">${item.photos.map(photo => photoChoice(photo, true)).join('')}</div>
@@ -50,6 +132,7 @@
           I have permission to publish these photos and the consent of any identifiable people.</label>
       </section>${formFooter('Save ' + label.toLowerCase())}</form>`);
     const form = document.getElementById('crm-profile-form');
+    if (id) bindActivity(form.parentElement, item, type, helpers);
     const list = form.querySelector('[data-business-photos]');
     const more = form.querySelector('[data-more-photos]');
     const libraryStatus = form.querySelector('[data-library-status]');
@@ -110,5 +193,5 @@
     });
   }
 
-  window.srcaCrmProfiles = { edit };
+  window.srcaCrmProfiles = { edit, count, revenue, reportingMonth };
 })();

@@ -9,6 +9,9 @@
 .staff-header .header-layout { justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .staff-header .brand { display: flex; align-items: center; gap: 16px; }
 .staff-header .brand img { width: 184px; }
+.staff-header-account { display: grid; gap: 4px; text-align: center; }
+.staff-header-account p { margin: 0; font-weight: 700; }
+.staff-header-account form { margin: 0; }
 .staff-footer { padding-block: 24px; }
 .staff-intro { display: grid; gap: 8px; }
 .staff-content { display: grid; gap: 24px; padding-block: 32px 48px; }

@@ -6,15 +6,16 @@ const { httpError, input, recordId, transaction } = require('./site-data');
 const visitStatuses = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' };
 const recordedTypes = "('visit','people_served','business_metrics')";
 const isVisitId = value => typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
+const currentVisitRevision = `JOIN LATERAL (
+  SELECT r.* FROM entry_revision r
+  WHERE r.entry_id=f.entry_id AND coalesce(to_jsonb(r)->>'field_sync_state','accepted')='accepted'
+  ORDER BY coalesce((to_jsonb(r)->>'field_sync_promoted_at')::timestamptz,r.received_at) DESC,r.revision_id DESC LIMIT 1
+) r ON true`;
 const visitRevision = `
   FROM field_entry f
   JOIN initiative i USING (initiative_id)
   JOIN staff_user recorder ON recorder.staff_id = f.recorder_id
-  JOIN LATERAL (
-    SELECT r.* FROM entry_revision r
-    WHERE r.entry_id=f.entry_id AND coalesce(to_jsonb(r)->>'field_sync_state','accepted')='accepted'
-    ORDER BY coalesce((to_jsonb(r)->>'field_sync_promoted_at')::timestamptz,r.received_at) DESC,r.revision_id DESC LIMIT 1
-  ) r ON true
+  ${currentVisitRevision}
   LEFT JOIN site s USING (site_id)
   LEFT JOIN LATERAL (
     SELECT er.decision, er.review_id FROM entry_review er
@@ -48,12 +49,17 @@ async function browseVisits(filters, photos, limit, offset) {
   const photoJoin = photos ? `JOIN publication_item p ON p.revision_id=r.revision_id AND p.withdrawn_at IS NULL
        JOIN visit_photo vp ON vp.item_id=p.item_id` : '';
   const photoOrder = photos ? ', p.item_id' : '';
+  const activityFields = filters.initiative ? `, sm.people_served, bm.employees, bm.hours,
+    bm.monthly_revenue, bm.currency_code, bm.reporting_month::text` : '';
+  const activityJoins = filters.initiative ? `LEFT JOIN service_metrics sm ON sm.revision_id = r.revision_id
+    LEFT JOIN business_metrics bm ON bm.revision_id = r.revision_id` : '';
   const { rows } = await getPool().query(`
     SELECT f.entry_id, f.entry_type, i.name AS project, s.name AS location_name, r.latitude, r.longitude,
            recorder.email_display AS recorder, r.observed_on::text AS observed_on,
-           coalesce(review.decision,'pending') AS status${photoFields}
+           coalesce(review.decision,'pending') AS status${photoFields}${activityFields}
     ${visitRevision}
     ${photoJoin}
+    ${activityJoins}
     WHERE f.entry_type IN ${recordedTypes} AND f.field_archived_at IS NULL
       AND ($1::bigint IS NULL OR f.recorder_id=$1)
       AND ($2::text IS NULL OR coalesce(review.decision,'pending')=$2)
@@ -64,8 +70,10 @@ async function browseVisits(filters, photos, limit, offset) {
         s.country_code, r.latitude, r.longitude)), lower($4)) > 0)
       AND ($5::date IS NULL OR r.observed_on >= $5)
       AND ($6::date IS NULL OR r.observed_on <= $6)
+      AND ($9::bigint IS NULL OR f.initiative_id = $9)
     ORDER BY r.observed_on DESC, f.entry_id DESC${photoOrder} LIMIT $7 OFFSET $8
-  `, [filters.recorder, filters.status, filters.pillar, filters.location, filters.after, filters.before, limit, offset]);
+  `, [filters.recorder, filters.status, filters.pillar, filters.location, filters.after, filters.before, limit, offset,
+    filters.initiative ?? null]);
   return rows;
 }
 
@@ -423,5 +431,5 @@ async function resolveConflict(entryId, revisionId, keep, staffId) {
   });
 }
 
-module.exports = { browseVisits, getVisit, isVisitId, listVisits, readPhoto, resolveConflict, reviewVisit, saveVisit,
+module.exports = { browseVisits, currentVisitRevision, getVisit, isVisitId, listVisits, readPhoto, resolveConflict, reviewVisit, saveVisit,
   validVisitJpeg, visitOptions, visitStatuses, visitTotals, withdrawPhoto };

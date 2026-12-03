@@ -146,6 +146,7 @@ function registerCrmRoutes(app, route, send) {
         location: query.location ? rules.text(query.location, 'Location', 80, true) : null,
         after: query.from ? rules.date(query.from) : null,
         before: query.to ? rules.date(query.to) : null,
+        initiative: !photos && query.initiative ? rules.id(query.initiative) : null,
       };
       sendPage(res, await visits.browseVisits(filters, photos, pageSize + 1, offset));
     });

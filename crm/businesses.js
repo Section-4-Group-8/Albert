@@ -1,7 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { getPool } = require('../db');
 const { httpError, input, mediaUrl, recordId, transaction } = require('../site-data');
-const { validVisitJpeg } = require('../admin-visit-data');
+const { currentVisitRevision, validVisitJpeg } = require('../admin-visit-data');
 const { photoName } = require('../visit-photo-data');
 const { date, uuid } = require('./rules');
 
@@ -9,7 +9,7 @@ const business = {
   kind: 'business', label: 'Business', profile: 'business_profile', gallery: 'business_photo',
   progress: 'sustainability_progress',
   liveJoin: 'LEFT JOIN public_business_profile live USING (initiative_id)',
-  liveFields: 'live.initiative_id IS NOT NULL AS is_public, live.employees, live.reporting_month::text',
+  liveFields: 'live.initiative_id IS NOT NULL AS is_public',
 };
 const project = {
   kind: 'project', label: 'Project', profile: 'project_profile', gallery: 'project_photo', progress: 'progress',
@@ -22,11 +22,38 @@ const project = {
 function profileFields(type) {
   return `i.initiative_id, i.name, p.started_on::text, p.description, p.${type.progress},
     p.map_place, p.map_latitude, p.map_longitude, COALESCE(p.crm_published, false) AS crm_published,
-    COALESCE(p.crm_revision, 0) AS revision, ${type.liveFields}`;
+    COALESCE(p.crm_revision, 0) AS revision, ${type.liveFields}, activity.*`;
 }
 
 function profileTables(type) {
-  return `FROM initiative i LEFT JOIN ${type.profile} p USING (initiative_id) ${type.liveJoin}`;
+  const businessFields = type === business ? `, metrics.employees, metrics.hours, metrics.monthly_revenue,
+    metrics.currency_code, metrics.reporting_month::text` : '';
+  const businessMetrics = type === business ? `LEFT JOIN LATERAL (
+    SELECT m.employees, m.hours, m.monthly_revenue, m.currency_code, m.reporting_month
+    FROM current_entries a JOIN business_metrics m USING (revision_id)
+    ORDER BY m.reporting_month DESC, a.observed_on DESC, a.received_at DESC, a.revision_id DESC LIMIT 1
+  ) metrics ON true` : '';
+  return `FROM initiative i LEFT JOIN ${type.profile} p USING (initiative_id) ${type.liveJoin}
+    CROSS JOIN LATERAL (
+      WITH current_entries AS (
+        SELECT f.entry_type, r.revision_id, r.observed_on, r.received_at
+        FROM field_entry f ${currentVisitRevision}
+        WHERE f.initiative_id = i.initiative_id AND f.field_archived_at IS NULL
+          AND f.entry_type IN ('visit', 'people_served', 'business_metrics')
+      )
+      SELECT totals.*, service.people_served, service.observed_on::text AS people_served_on${businessFields}
+      FROM (
+        SELECT count(*) FILTER (WHERE entry_type = 'visit') AS visit_count,
+               (max(observed_on) FILTER (WHERE entry_type = 'visit'))::text AS last_visit_on
+        FROM current_entries
+      ) totals
+      LEFT JOIN LATERAL (
+        SELECT m.people_served, a.observed_on
+        FROM current_entries a JOIN service_metrics m USING (revision_id)
+        ORDER BY a.observed_on DESC, a.received_at DESC, a.revision_id DESC LIMIT 1
+      ) service ON true
+      ${businessMetrics}
+    ) activity`;
 }
 
 async function list(type, limit, offset) {

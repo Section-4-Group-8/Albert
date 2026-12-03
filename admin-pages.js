@@ -74,8 +74,11 @@ function staffPage(layout, req, title, body, tab, assets = '') {
   </nav>` : '';
   const header = `<a class="skip-link" href="#main-content">Skip to content</a>
     <header class="site-header staff-header"><div class="container header-layout">
-      <a class="brand" href="/admin" aria-label="SRCA Staff portal"><img src="/assets/srca-full-color.svg" width="370" height="104" alt=""></a>
-      ${staff ? `<form method="post" action="/admin/logout">${csrf(req)}<button class="button" type="submit">Sign out</button></form>` : ''}
+      <a class="brand" href="/" aria-label="SRCA main site"><img src="/assets/srca-full-color.svg" width="370" height="104" alt=""></a>
+      <div class="staff-header-account">
+        <p>Admin site</p>
+        ${staff ? `<form method="post" action="/admin/logout">${csrf(req)}<button class="button" type="submit">Sign out</button></form>` : ''}
+      </div>
     </div></header>${navigation}`;
   const footer = '<footer class="site-footer staff-footer"><div class="container"><p>Solomon Rise &amp; Care Association · Staff portal</p></div></footer>';
   const main = `<main id="main-content" tabindex="-1">

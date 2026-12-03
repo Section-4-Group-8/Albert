@@ -189,11 +189,19 @@
       const label = profiles[current];
       const business = current === 'businesses';
       const metric = business ? 'People employed' : 'Project progress';
-      return table([label, 'Location', 'Start date', metric, 'Website', 'Actions'], entries.map(item => `
+      const { count, revenue, reportingMonth } = window.srcaCrmProfiles;
+      const metrics = business ? [metric, 'Hours worked', 'Monthly revenue', 'Reporting month'] : [metric, 'Latest people served'];
+      return table([label, 'Location', 'Start date', ...metrics, 'Visits logged', 'Last visit', 'Website', 'Actions'], entries.map(item => `
       <tr><td data-label="${label}" data-sort-value="${esc(item.name)}"><div><span class="crm-name">${esc(item.name)}</span>
       <p class="crm-meta crm-business-description">${esc(item.description)}</p></div></td>
       <td data-label="Location">${esc(item.location || '—')}</td><td data-label="Start date">${tableDate(item.started_on) || '—'}</td>
       <td data-label="${metric}"><div class="${business ? '' : 'crm-business-description'}">${esc((business ? item.employees : item.progress) ?? '-')}</div></td>
+      ${business ? `<td data-label="Hours worked" data-sort-value="${esc(item.hours)}">${count(item.hours)}</td>
+      <td data-label="Monthly revenue" data-sort-value="${esc(item.monthly_revenue)}">${revenue(item)}</td>
+      <td data-label="Reporting month" data-sort-value="${esc(item.reporting_month)}">${reportingMonth(item)}</td>`
+        : `<td data-label="Latest people served" data-sort-value="${esc(item.people_served)}">${count(item.people_served)}</td>`}
+      <td data-label="Visits logged" data-sort-value="${esc(item.visit_count)}">${count(item.visit_count)}</td>
+      <td data-label="Last visit">${tableDate(item.last_visit_on) || '—'}</td>
       <td data-label="Website">${item.is_public ? 'Published' : 'Unpublished'}</td>
       <td data-label="Actions">${action('Edit', 'edit-profile', item.initiative_id)}</td></tr>`));
     }
@@ -350,7 +358,7 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
     } else if (command === 'edit-inquiry' || command === 'new-inquiry') {
       await editInquiry(ref);
     } else if (command === 'edit-profile' || command === 'new-profile') {
-      await window.srcaCrmProfiles.edit(section, ref, { request, showDialog, textField, formFooter, bind, saved });
+      await window.srcaCrmProfiles.edit(section, ref, { request, showDialog, textField, formFooter, bind, saved, table, tableDate, choices });
     } else if (command === 'view-photo') {
       showDialog('Visit photo', `<img class="crm-full-image" src="/admin/photos/${esc(ref)}" alt="${esc(row.alt_text)}">`);
     } else if (command === 'delete-note' || command === 'delete-contact') {
