@@ -6,11 +6,13 @@ const filter = byId('location-filter');
 const selector = byId('location-selector');
 const status = byId('location-status');
 const detail = byId('location-detail');
+const directory = byId('location-list');
 const gallery = byId('location-photos');
 const noPhotos = byId('location-photos-empty');
 const zoomIn = byId('map-in');
 const zoomOut = byId('map-out');
 const profile = byId('location-profile');
+const numberFormat = new Intl.NumberFormat();
 const compactMap = window.matchMedia('(max-width: 760px)');
 const svgNS = 'http://www.w3.org/2000/svg';
 const land = document.createElementNS(svgNS, 'g');
@@ -28,6 +30,7 @@ let fitted = true;
 let locations = [];
 let selectedId;
 let markers = [];
+const directoryButtons = new Map();
 let drag;
 
 // The bundled coastline uses scaled WGS84 / UTM zone 57S coordinates.
@@ -151,6 +154,9 @@ function showLocation(location, center = false) {
   for (const marker of markers) {
     marker.pin?.setAttribute('aria-pressed', String(marker.location.id === selectedId));
   }
+  for (const [id, button] of directoryButtons) {
+    button.setAttribute('aria-pressed', String(id === selectedId));
+  }
   if (!location) return;
 
   selector.value = selectedId;
@@ -159,7 +165,11 @@ function showLocation(location, center = false) {
   byId('location-place').textContent = location.place;
   byId('location-description').textContent = location.description?.trim() || 'No description available.';
   profile.hidden = !location.profileUrl;
-  if (location.profileUrl) profile.querySelector('a').href = location.profileUrl;
+  if (location.profileUrl) profile.href = location.profileUrl;
+
+  const { peopleServed, employees } = location.stats;
+  byId('location-people-served').textContent = peopleServed == null ? 'Not reported' : numberFormat.format(peopleServed);
+  byId('location-employees').textContent = employees == null ? 'Not reported' : numberFormat.format(employees);
 
   renderPhotos(location);
   const point = markers.find(marker => marker.location.id === selectedId)?.point;
@@ -167,6 +177,32 @@ function showLocation(location, center = false) {
     camera = { ...point, zoom: Math.max(camera.zoom, 2) };
     updateCamera();
   }
+}
+
+function renderDirectory() {
+  directory.replaceChildren(...locations.map(location => {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    const name = document.createElement('strong');
+    const place = document.createElement('span');
+    button.type = 'button';
+    name.textContent = location.name;
+    place.textContent = (location.type === 'business' ? 'Business' : 'Project') + ' · ' + location.place;
+    button.append(name, place);
+    button.addEventListener('click', () => {
+      if (filter.value !== 'all' && filter.value !== location.type) {
+        filter.value = 'all';
+        updateLocations();
+      }
+      showLocation(location, true);
+      detail.focus({ preventScroll: true });
+      detail.closest('.map-details').scrollIntoView({ block: 'start' });
+    });
+    directoryButtons.set(location.id, button);
+    item.append(button);
+    return item;
+  }));
+  directory.closest('.map-directory').hidden = !locations.length;
 }
 
 function renderPhotos(location) {
@@ -297,6 +333,7 @@ loadJson('/impact-map/coastline.json').then(({ features }) => {
 filter.disabled = true;
 loadJson('/api/impact-locations').then((data) => {
   locations = data.locations;
+  renderDirectory();
   filter.disabled = false;
   filter.addEventListener('change', updateLocations);
   updateLocations();

@@ -66,19 +66,51 @@
 .map-filters label { display: grid; align-content: start; gap: 4px; min-width: 0; font-weight: 700; }
 .map-filters select { width: 100%; }
 .map-details { min-width: 0; background: var(--white); border-radius: var(--radius); padding: 20px; }
+.map-details-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+#location-profile { padding: 6px 12px; font-size: .875rem; }
 #location-status { margin-top: 8px; }
 #location-detail { margin-top: 16px; }
 .location-facts { display: grid; gap: 12px; margin: 0; }
 .location-facts > div { border-top: 1px solid #d8e1e4; padding-top: 12px; }
-.location-facts dt, .location-media h3 { color: var(--ocean); font-size: 1rem; font-weight: 700; }
+.location-facts dt, .location-metrics h3, .location-media h3 { color: var(--ocean); font-size: 1rem; font-weight: 700; }
 .location-facts dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 #location-name { font-size: clamp(1.2rem, 2vw, 1.5rem); }
 #location-type { display: block; color: var(--green); font-size: .875rem; }
 #location-description { white-space: pre-line; }
-#location-profile { margin-top: 12px; }
-.location-media { border-top: 1px solid #d8e1e4; margin-top: 12px; padding-top: 12px; }
+.location-metrics, .location-media { border-top: 1px solid #d8e1e4; margin-top: 12px; padding-top: 12px; }
+.location-metrics dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0 0; }
+.location-metrics dd { margin: 4px 0 0; font-weight: 700; }
 #location-photos { display: grid; gap: 8px; list-style: none; padding: 0; margin: 8px 0 0; }
 #location-photos img { display: block; width: 100%; height: auto; border-radius: var(--radius); }
+.map-directory { margin-top: 32px; }
+#location-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+#location-list button {
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--ocean);
+  border-radius: var(--radius);
+  background: var(--white);
+  color: var(--ocean);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+#location-list button:hover strong { text-decoration: underline; }
+#location-list button[aria-pressed="true"] { background: var(--ocean); color: var(--white); }
+#location-list span { font-size: .875rem; }
 @media (max-width: 760px) {
   .map-layout { grid-template-columns: 1fr; gap: 16px; }
   .map-frame { height: 380px; }

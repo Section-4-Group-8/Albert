@@ -3,7 +3,7 @@ const { mediaUrl } = require('./site-data');
 
 module.exports = async function getImpactLocations() {
   const { rows } = await getPool().query(`
-    WITH map_locations AS (
+    WITH recorded_locations AS (
       SELECT m.id::text, f.initiative_id, m.type, m.name, m.place, m.latitude, m.longitude, m.description,
              m.photo_storage_key, 1 AS source
       FROM public_impact_locations m JOIN field_entry f ON f.entry_id = m.id
@@ -13,11 +13,33 @@ module.exports = async function getImpactLocations() {
       UNION ALL
       SELECT 'project-' || initiative_id, initiative_id, 'project', name, place, latitude, longitude, description,
              NULL, 0 FROM public_crm_project_location
+    ), map_locations AS (
+      SELECT * FROM recorded_locations
+      UNION ALL
+      SELECT 'business-' || b.initiative_id, b.initiative_id, 'business', b.name, 'Solomon Islands',
+             NULL, NULL, b.description, NULL, 0
+      FROM public_business_profile b
+      WHERE NOT EXISTS (SELECT 1 FROM recorded_locations l WHERE l.initiative_id = b.initiative_id)
     ), locations AS (
       SELECT DISTINCT ON (initiative_id, place, latitude, longitude) * FROM map_locations
       ORDER BY initiative_id, place, latitude, longitude, source, (photo_storage_key IS NULL), id
     ), mapped AS (
       SELECT DISTINCT initiative_id, type FROM locations
+    ), published_metrics AS (
+      SELECT m.initiative_id, r.revision_id, r.observed_on, r.received_at
+      FROM mapped m
+      JOIN field_entry f USING (initiative_id)
+      JOIN entry_revision r ON r.revision_id = f.public_revision_id
+      WHERE f.field_archived_at IS NULL
+    ), service_totals AS (
+      SELECT r.initiative_id, sum(s.people_served) AS people_served
+      FROM published_metrics r JOIN service_metrics s USING (revision_id)
+      GROUP BY r.initiative_id
+    ), latest_employment AS (
+      SELECT DISTINCT ON (r.initiative_id) r.initiative_id, b.employees
+      FROM published_metrics r JOIN business_metrics b USING (revision_id)
+      WHERE b.employees IS NOT NULL
+      ORDER BY r.initiative_id, b.reporting_month DESC, r.observed_on DESC, r.received_at DESC, r.revision_id
     ), photo_candidates AS (
       SELECT m.initiative_id, p.storage_key, p.alt_text, 0 AS source, p.position
       FROM mapped m JOIN public_business_photo p USING (initiative_id)
@@ -52,16 +74,18 @@ module.exports = async function getImpactLocations() {
     )
     SELECT l.id, l.type, l.name, l.place, l.latitude, l.longitude, b.initiative_id AS business_id,
            COALESCE(profile.content, b.description, l.description, l.name) AS description,
-           l.photo_storage_key, g.photos
+           l.photo_storage_key, g.photos, s.people_served, e.employees
     FROM locations l
     LEFT JOIN public_business_profile b ON l.type = 'business' AND b.initiative_id = l.initiative_id
     LEFT JOIN public_section_version profile ON profile.slug = 'business-' || b.initiative_id AND profile.section_key = 'profile'
     LEFT JOIN galleries g ON g.initiative_id = l.initiative_id
+    LEFT JOIN service_totals s ON s.initiative_id = l.initiative_id
+    LEFT JOIN latest_employment e ON e.initiative_id = l.initiative_id
     ORDER BY l.name, l.place, l.id
   `);
   return {
     demo: false,
-    locations: rows.map(({ photos, photo_storage_key, latitude, longitude, business_id, ...location }) => {
+    locations: rows.map(({ photos, photo_storage_key, latitude, longitude, business_id, people_served, employees, ...location }) => {
       const gallery = [];
       const urls = new Set();
       for (const { key, alt } of photos || []) {
@@ -74,6 +98,7 @@ module.exports = async function getImpactLocations() {
       }
       return {
         ...location, latitude: latitude == null ? null : Number(latitude), longitude: longitude == null ? null : Number(longitude),
+        stats: { peopleServed: people_served, employees },
         ...(business_id ? { profileUrl: `/businesses/${business_id}` } : {}),
         photos: gallery,
         ...(gallery.length ? { photo: gallery[0] } : {}),

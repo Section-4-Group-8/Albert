@@ -36,7 +36,10 @@
         </section>
 
         <section class="map-details" aria-labelledby="location-heading">
-          <h2 id="location-heading">Location details</h2>
+          <div class="map-details-header">
+            <h2 id="location-heading">Details</h2>
+            <a id="location-profile" class="button" href="/businesses" hidden>View business profile</a>
+          </div>
           <p id="location-status" role="status">Loading locations.</p>
           <article id="location-detail" tabindex="-1" hidden>
             <dl class="location-facts" aria-live="polite">
@@ -44,7 +47,13 @@
               <div><dt>Location / site</dt><dd id="location-place"></dd></div>
               <div><dt>Description</dt><dd id="location-description"></dd></div>
             </dl>
-            <p id="location-profile" hidden><a href="/businesses">View business profile</a></p>
+            <section class="location-metrics" aria-labelledby="location-metrics-heading">
+              <h3 id="location-metrics-heading">Impact stats</h3>
+              <dl>
+                <div><dt>People served</dt><dd id="location-people-served"></dd></div>
+                <div><dt>Employees</dt><dd id="location-employees"></dd></div>
+              </dl>
+            </section>
             <section class="location-media" aria-labelledby="location-photos-heading">
               <h3 id="location-photos-heading">Photos</h3>
               <p id="location-photos-empty" hidden>No public photos available.</p>
@@ -53,6 +62,10 @@
           </article>
         </section>
       </div>
+      <section class="map-directory" aria-labelledby="location-list-heading" hidden>
+        <h2 id="location-list-heading">Businesses and projects</h2>
+        <ul id="location-list"></ul>
+      </section>
       <noscript><p>Enable JavaScript to explore the map and its locations.</p></noscript>
     </div>
   </main>
