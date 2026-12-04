@@ -9,7 +9,7 @@
     inquiries: { title: 'Inquiries', description: 'Review new requests, assign owners, and follow up.' },
     visits: { title: 'Field visits', description: 'Track visits and their review status.' },
     'university-projects': { title: 'University Projects', description: 'Review applications, milestone progress, and funding.' },
-    documents: { title: 'Documents', description: 'Upload or replace annual reports and governance PDFs.' },
+    documents: { title: 'Website documents', description: 'Upload a PDF as a draft, then review and publish it.' },
     photos: { title: 'Field photos', description: 'Browse private visit photos and their consent records.' },
     businesses: { title: 'Businesses', description: 'Manage business profiles, map locations, and photos.' },
     projects: { title: 'Projects', description: 'Manage field project profiles, map locations, and photos.' },
@@ -561,7 +561,7 @@ ${item.receipt ? `<details><summary>Original university inquiry</summary>
 
   document.addEventListener('crm-document-saved', () => {
     if (section !== 'documents') return;
-    setNotice('PDF saved as a draft. Use the section’s review link to publish it.');
+    setNotice('PDF saved as a draft. Next, choose “Review and publish” in Step 2 to make it public.');
     void loadResults();
   });
 

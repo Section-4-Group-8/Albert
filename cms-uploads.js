@@ -54,19 +54,39 @@ async function changePhoto(id, body, actor, withdraw) {
 
 async function renderCrmDocuments(req) {
   const sections = await Promise.all(Object.keys(categories).map(key => cms.readSection('accountability', key)));
-  return sections.map(model => `<section class="staff-panel staff-stack"><h2>${categories[model.section.key]}</h2>
-      <p><a href="/admin/content/accountability/${model.section.key}">Review, edit or publish this section</a></p>
-      ${can(req.staff, 'content.edit') ? `<form class="staff-stack" data-upload="pdf" method="post" action="/admin/crm/documents/${model.section.key}">
-        ${token(req)}<input type="hidden" name="latest" value="${h(model.latestId)}">
-        <label class="staff-field">Document to replace <select name="replace"><option value="">Add a new document</option>
-          ${model.assets.filter(item => item.item_type === 'document').map(item =>
-            `<option value="${h(item.item_id)}">${h(item.alt_text || item.storage_key)}</option>`).join('')}</select></label>
-        <label class="staff-field">Public document title <input name="title" maxlength="180" required></label>
-        <label class="staff-field">PDF file (up to 10 MB) <input name="file" type="file" accept=".pdf,application/pdf" required></label>
-        <p data-upload-error role="alert" hidden></p><div><button class="button">Save PDF to draft</button></div>
-      </form>` : `<ul>${model.assets.filter(item => item.storage_key?.startsWith('accountability-pdf/')).map(item =>
-        `<li><a href="/admin/content/uploads/pdf/${h(item.item_id)}">${h(item.alt_text)}</a></li>`).join('')}</ul>`}
-      </section>`).join('');
+  return sections.map(model => {
+    const key = model.section.key;
+    const title = categories[key];
+    const edit = can(req.staff, 'content.edit');
+    const documents = model.assets.filter(item => item.item_type === 'document');
+    return `<section class="staff-panel staff-stack crm-document-section" aria-labelledby="crm-documents-${key}">
+      <h2 id="crm-documents-${key}">${title}</h2>
+      <div class="crm-document-steps">
+        <section class="crm-document-step" aria-labelledby="crm-document-upload-${key}">
+          <p class="crm-document-step-label">Step 1</p>
+          <h3 id="crm-document-upload-${key}">${edit ? 'Add or replace a PDF' : 'Available documents'}</h3>
+          ${edit ? `<p>Save the PDF as a draft first. It will not appear on the public website until you review and publish it in Step 2.</p>
+            <form class="staff-stack" data-upload="pdf" method="post" action="/admin/crm/documents/${key}">
+              ${token(req)}<input type="hidden" name="latest" value="${h(model.latestId)}">
+              <label class="staff-field">Upload action <select name="replace"><option value="">Add a new document</option>
+                ${documents.map(item => `<option value="${h(item.item_id)}" data-title="${h(item.alt_text || '')}">Replace: ${h(item.alt_text || item.storage_key)}</option>`).join('')}</select></label>
+              <label class="staff-field">Title shown on the website <input name="title" maxlength="180" placeholder="Enter the public document title" required></label>
+              <label class="staff-field">Choose PDF (maximum 10 MB) <input name="file" type="file" accept=".pdf,application/pdf" required></label>
+              <p data-upload-error role="alert" hidden></p><div><button class="button">Save PDF as draft</button></div>
+            </form>` : `<ul>${documents.filter(item => item.storage_key?.startsWith('accountability-pdf/')).map(item =>
+              `<li><a href="/admin/content/uploads/pdf/${h(item.item_id)}">${h(item.alt_text)}</a></li>`).join('')}</ul>`}
+        </section>
+        <section class="crm-document-step" aria-labelledby="crm-document-publish-${key}">
+          <p class="crm-document-step-label">Step 2</p>
+          <h3 id="crm-document-publish-${key}">${edit ? 'Review and publish' : 'View website section'}</h3>
+          <p>${edit
+            ? `Open the ${h(title.toLowerCase())} section to preview your draft and publish it to the public Accountability page.`
+            : `Open the ${h(title.toLowerCase())} section to review its published content.`}</p>
+          <a class="button" href="/admin/content/accountability/${key}">${edit ? `Review and publish ${h(title.toLowerCase())}` : 'Open section'}</a>
+        </section>
+      </div>
+    </section>`;
+  }).join('');
 }
 
 function registerCmsUploads(app, send) {

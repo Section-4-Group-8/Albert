@@ -16,6 +16,12 @@
 .crm-panel-head { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: .8rem; margin-bottom: 1.05rem; }
 .crm-panel-head h2 { margin: 0 0 .35rem; font-size: clamp(1.45rem, 2.9vw, 2.15rem); }
 .crm-panel-head p, .crm-meta { color: #4d626e; margin: 0; overflow-wrap: anywhere; }
+.crm-document-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.crm-document-step { display: grid; align-content: start; justify-items: start; gap: .65rem; min-width: 0; padding: 1rem; border: 1px solid #d9dfd9; border-radius: 9px; background: #fbfbf8; }
+.crm-document-step h3 { margin: 0; font-size: 1.1rem; }
+.crm-document-step p { margin: 0; color: #4d626e; }
+.crm-document-step .staff-stack { width: 100%; }
+.crm-document-step-label { color: var(--ocean) !important; font-size: .8rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .crm-actions, .crm-row-actions, .crm-pagination { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .crm button, .crm .crm-secondary { font-family: inherit; cursor: pointer; }
 .crm-secondary { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; color: var(--ink); background: white; border: 1px solid #aab7b6; border-radius: 7px; padding: .35rem .8rem; font-weight: 700; font-size: .92rem; text-decoration: none; }
@@ -85,6 +91,7 @@
 .crm-photo-choice img { object-fit: cover; flex: none; border-radius: .25rem; }
 @media (max-width: 760px) {
   .crm-shell { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .crm-document-steps { grid-template-columns: minmax(0, 1fr); }
   .crm-identity { padding: .65rem .85rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
   .crm-identity p { margin: 0; }
   .crm-sidebar nav { display: flex; flex-wrap: wrap; padding: .4rem; }

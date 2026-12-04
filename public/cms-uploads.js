@@ -9,6 +9,13 @@
     });
   }
 
+  document.addEventListener('change', event => {
+    const select = event.target.closest('form[data-upload="pdf"] select[name="replace"]');
+    if (!select) return;
+    const title = select.form.elements.namedItem('title');
+    if (title) title.value = select.selectedOptions[0]?.dataset.title || '';
+  });
+
   document.addEventListener('submit', async event => {
     const form = event.target.closest('form[data-upload]');
     if (!form) return;
