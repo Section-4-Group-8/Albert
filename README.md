@@ -1,314 +1,202 @@
-# Albert
+# Albert · SRCA website
 
-Express site for Solomon Rise & Care Association. Run `npm start` and open
-`http://localhost:8080`. RDS is accessed only by Express.
+Albert runs the Solomon Rise & Care Association public website, staff portal, and offline-capable field app. Express serves all three from one Elastic Beanstalk environment and connects to PostgreSQL on Amazon RDS.
 
-## Deployment ZIP
+- **Updating SRCA’s existing site?** Follow [Deploy an update](#deploy-an-update) first.
+- **Setting up a new environment?** Start with [Set up AWS](#set-up-aws), then follow the database, sign-in, and deployment steps in order.
+- **Running locally?** See [Run locally](#run-locally).
 
-From the repository root, run `git archive --format=zip -o ../srca-deploy.zip HEAD`
-after committing the release. The ZIP includes the Elastic Beanstalk configuration
-directories and the npm manifests. Elastic Beanstalk installs dependencies on deploy.
+## Deploy an update
 
-For new site photos, use web-sized WebP or JPEG files and archive full-resolution originals
-outside the deployment bundle. The full-resolution PNGs that previously shipped in
-`public/assets` are preserved in Git history. Their existing `/assets/*.png` URLs
-serve the JPEG copies in `public/assets/photos`; field app icons are still PNGs.
+1. Identify the intended Elastic Beanstalk environment, RDS database, and release commit. The current SRCA deployment is documented for **Sydney (`ap-southeast-2`)**. Record the running application version and confirm a current RDS backup or snapshot.
+2. Compare the release against the environment’s migration history and [apply only the missing migrations](#initialize-or-upgrade-postgresql). Keep the existing environment properties, secret references, DNS, and Cognito app clients unless the release requires a change.
+3. [Build and upload the release ZIP](#build-and-upload-the-release-zip). Wait for the update to finish and confirm the expected version is active.
+4. Run the [post-deployment checks](#verify-the-deployment). If a rollback is needed, redeploy the previous compatible Beanstalk application version and keep the additive database migrations. In particular, older intake code can fail to recognize submission keys recorded by the newer receipt workflow. Confirm compatibility before rolling back intake or pause the affected forms.
 
-## Database setup
+## Set up AWS
 
-Run the SQL as the database owner. For a new database, apply `database/schema.sql`
-first. Then apply `database/site-integration.sql`, `database/admin-visits.sql`,
-`database/staff-invitations.sql`, `database/admin-crm.sql`, `database/university-inquiries.sql`,
-`database/visit-photo-names.sql`, `database/inquiry-submission-protection.sql`,
-`database/university-project-workflow.sql`, `database/audit-logging.sql`,
-`database/university-milestone-editing.sql`, `database/field-offline.sql`,
-`database/field-edit-delete.sql`, `database/cms-grants.sql`, `database/crm-businesses.sql`,
-`database/crm-projects.sql`, `database/staff-record-management.sql`,
-`database/staff-user-management.sql`, and `database/seed.sql`
-in that order. On an existing database, apply the missing migrations before deploying
-the updated app. Use a login with membership in `srca_app_role` for the web server.
+Before provisioning, choose the canonical HTTPS origin, such as `https://srca.example.org`. Use the same origin in DNS, the Beanstalk redirect, environment properties, and Cognito URLs.
 
-Configure these environment variables on the server or in an untracked local
-`.env`.
+1. Create a **load-balanced Elastic Beanstalk web server environment** on **Node.js 24 on Amazon Linux 2023** with the default nginx proxy and a dedicated Application Load Balancer. The app starts with `npm start` and uses the `PORT` supplied by Beanstalk. You can start with the sample application while setting up AWS. [Supported platforms](https://docs.aws.amazon.com/elasticbeanstalk/latest/platforms/platforms-supported.html)
+2. Create or select a **separate RDS PostgreSQL instance** accessible from the Beanstalk instances in the VPC. Keep RDS private. In the RDS security group, allow the database port (normally 5432) from the Beanstalk **EC2 instance security group**. The load balancer reaches the app instances, and the instances reach RDS. Run migrations from an authorized host with private database access, such as a host reached through Systems Manager. [RDS outside the Beanstalk environment](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.RDS.html)
+3. Request or select an **ACM certificate** for the site hostname in the load balancer’s region. Point DNS at the Beanstalk environment and allow inbound HTTP and HTTPS on the load balancer. **For a new hostname or AWS account**, edit `.ebextensions/https.config` before packaging. Replace `SSLCertificateArns` and `RedirectConfig.Host` with the new certificate ARN and hostname. The committed values are for the current SRCA site. The config creates the HTTPS listener and redirects HTTP to HTTPS. Keep `.platform/nginx/conf.d/srca-upload-limit.conf` in the bundle so permitted PDF uploads reach Express. [HTTPS termination at the load balancer](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/configuring-https-elb.html)
+4. Attach an EC2 instance profile to the environment. Allow outbound access to the services the app uses, including Cognito endpoints, SES, and the npm registry. Secret-backed properties also require access to Secrets Manager. Add Secrets Manager access for the exact environment secrets and `kms:Decrypt` if they use a customer-managed key. Give the profile the staff account and SES permissions described below if those features are enabled. [Secrets in Beanstalk environment properties](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.secrets.html)
 
-| Variable | Value |
+## Initialize or upgrade PostgreSQL
+
+### Fresh database
+
+Create an empty `srca` database, or choose another name and use it consistently. Connect with `psql` as the database/schema owner using an account that can create the `srca_app_role` group role. For a direct RDS connection, use the RDS DNS hostname, `PGSSLMODE=verify-full`, and `PGSSLROOTCERT` pointing to the CA bundle for the instance’s region. If you use an SSM tunnel, point `PGHOSTADDR` at `127.0.0.1`, retain the RDS DNS name in `PGHOST` for certificate verification, and set `PGPORT` to the forwarded local port. [RDS certificate bundles](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html)
+
+From the repository root, set `PGHOST`, `PGPORT`, `PGDATABASE`, and `PGUSER` for the owner connection and use your approved password mechanism. Run the following in PowerShell. On macOS or Linux, run the same `psql -X -v ON_ERROR_STOP=1 -f database/<file>` command for each file in the listed order. Stop and investigate if any file fails.
+
+```powershell
+$migrations = @(
+  'schema.sql',
+  'site-integration.sql',
+  'admin-visits.sql',
+  'staff-invitations.sql',
+  'admin-crm.sql',
+  'university-inquiries.sql',
+  'visit-photo-names.sql',
+  'inquiry-submission-protection.sql',
+  'university-project-workflow.sql',
+  'audit-logging.sql',
+  'university-milestone-editing.sql',
+  'field-offline.sql',
+  'field-edit-delete.sql',
+  'cms-grants.sql',
+  'crm-businesses.sql',
+  'crm-projects.sql',
+  'staff-record-management.sql',
+  'staff-user-management.sql',
+  'ai-triage.sql',
+  'ai-replies.sql',
+  'seed.sql'
+)
+foreach ($migration in $migrations) {
+  psql -X -v ON_ERROR_STOP=1 -f "database/$migration"
+  if ($LASTEXITCODE -ne 0) { throw "Migration failed: $migration" }
+}
+```
+
+`seed.sql` loads required pillar and support choices. Add businesses and projects in **CRM**, and post open problems in **University Projects**. Publish site copy in **Website content**. Load any approved site lookup rows and active donor giving ranges in PostgreSQL from SRCA’s reference data. These records are absent on a fresh install. Use the migration list above as the install manifest. `03-crm.sql` targets a legacy schema, `admin-inquiry-followup.sql` grants access already covered by `admin-crm.sql`, and `relocate-sample-visits.sql` updates demonstration data.
+
+Create a separate **application login**. In `psql`, while connected to the application database as an authorized role administrator, run the following once. Use `\password` to set the generated password interactively and store it in Secrets Manager. The application connects as `srca_web` in this example. Database migrations continue to use the owner account.
+
+```sql
+CREATE ROLE srca_web LOGIN;
+GRANT srca_app_role TO srca_web;
+\password srca_web
+```
+
+### Existing database
+
+Check the applied migration history and confirm a backup. Skip `schema.sql` and apply only missing files from the list in order, as the database owner, before uploading code that depends on them. Elastic Beanstalk does not run these migrations. Record the database, commit, and filenames applied for each release.
+
+## Configure sign-in and email
+
+### Cognito managed login
+
+Create **two Cognito user pools**, one for staff and one for university team leads. Give each pool its own Managed login domain and app client. Configure the clients for the **authorization code grant** with `openid` and `email`, and allow the client to read the email attributes. Register the exact URLs by prepending your canonical HTTPS origin to each path. [Cognito app client settings](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-client-apps.html)
+
+| App client | Allowed callback paths | Allowed sign-out paths |
+| --- | --- | --- |
+| Staff portal and field app (shared client) | `/admin/auth/callback`, `/field/auth/callback` | `/admin/login`, `/field/signed-out` |
+| University team workspace | `/auth/callback` | `/university-projects` |
+
+- **Staff pool.** Use email as the sign-in identifier, disable self-registration, and use administrator-only account recovery. For SRCA’s email MFA setup, choose Essentials or Plus, configure a verified SES sender in Cognito, and require email MFA with password sign-in. The staff portal and field app both require a verified email and an active matching PostgreSQL staff account. Keep refresh tokens available for Field. [Cognito email MFA requirements](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-mfa.html)
+- **University pool.** Ensure applicants can obtain an account and verify the email used on the application. Public applications can be submitted without an account. Team leads use the verified matching address to sign in and access milestone reporting.
+
+### SES and staff account actions
+
+Verify your sender in Amazon SES and request production access in the sender’s region so email can reach regular recipients. Set `AWS_REGION` to that region. Set `CRM_MAIL_FROM` for acknowledgments, assignment notifications, and university receipts. Configure `STAFF_MAIL_FROM` or reuse `CRM_MAIL_FROM` for staff invitations and recovery. Cognito’s MFA sender is configured in the user pool separately. [SES production access](https://docs.aws.amazon.com/ses/latest/dg/request-production-access.html)
+
+Grant `ses:SendEmail` on the verified sender identity to the Beanstalk **EC2 instance profile**. For invitations, recovery, and account management, verify that `aws --version` works on the app instances and grant these actions on the **staff user pool ARN** to that same instance profile.
+
+- `cognito-idp:AdminCreateUser`
+- `cognito-idp:AdminGetUser`
+- `cognito-idp:AdminSetUserPassword`
+- `cognito-idp:AdminUpdateUserAttributes`
+- `cognito-idp:AdminUserGlobalSignOut`
+- `cognito-idp:AdminDisableUser`
+
+### Create the first administrator
+
+An existing administrator can invite subsequent users from **Admin → Users → Invite user** after setting `STAFF_INVITATIONS_ENABLED=true`. To bootstrap a new environment, create the first administrator in the **staff Cognito pool** and deliver their temporary credentials securely. Confirm the inbox belongs to the intended administrator and the Cognito account’s `email_verified` attribute is `true`. Copy the account’s `sub` from Cognito. With the database owner connection, insert the initial role through `psql`, replacing the two example values before running it.
+
+```sql
+INSERT INTO public.staff_user
+  (identity_provider_subject, email_display, email_normalized, role)
+VALUES
+  ('COGNITO_SUB', 'admin@example.org', lower(trim('admin@example.org')), 'admin');
+```
+
+If this is an existing database or account, look up its existing staff row first so you preserve its identity and history. The first administrator can sign in at `/admin/login`, change their temporary password, and complete MFA.
+
+## Set environment properties
+
+In the Beanstalk environment, set application environment properties and attach secret references. Each secret-backed property needs its own value. For a JSON database secret, select the password key if your Beanstalk platform supports JSON key references, or use a separate plaintext-value secret for the password.
+
+| Properties | Values |
 | --- | --- |
-| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | RDS connection settings. The usual PostgreSQL port is 5432. Supply the password through your deployment secrets. |
-| `SRCA_DB_CA_FILE` | Path to the RDS CA bundle. This repo includes `certs/ap-southeast-2-bundle.pem` for the Sydney region. |
-| `SRCA_DB_TLS_SERVERNAME` | RDS hostname when connecting through a local SSM tunnel. Leave unset for a direct RDS connection. |
-| `SRCA_SITE_ORIGIN` | The canonical site origin without a trailing slash. Use HTTPS in production and `http://localhost:8080` for local sign-in. |
-| `SRCA_MEDIA_BASE_URL` | HTTPS directory for published media, such as an approved CloudFront prefix. Each `publication_item.storage_key` is a path relative to this directory. |
-| `SRCA_TRUST_PROXY_HOPS` | Set the number of trusted proxy hops if TLS terminates before Express. Only enable it when requests reach Express through the configured proxy path. |
+| `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD` | RDS endpoint, port (usually `5432`), database name, and application login credentials. Set `PGPASSWORD` from a secret. |
+| `SRCA_DB_CA_FILE` | Path to the regional RDS CA bundle. Sydney’s bundle is included at `certs/ap-southeast-2-bundle.pem`. Include the correct bundle for other regions. |
+| `SRCA_DB_TLS_SERVERNAME` | Set to the RDS DNS name when running the app through a local tunnel. Leave unset on Beanstalk when it connects directly to RDS. |
+| `SRCA_SITE_ORIGIN` | Public HTTPS origin with no path or trailing slash. For local Cognito testing use `http://localhost:8080` and register the corresponding localhost URLs. |
+| `SRCA_TRUST_PROXY_HOPS` | Keep the working value on existing deployments. On new deployments, count the trusted proxy hops from Express toward the client. For example, use `2` when nginx appends the ALB address and the ALB appends the client address. Route production traffic through the load balancer only, preserve its `X-Forwarded-Proto: https` for HTTPS requests, and verify client IP handling before opening public intake. Leave unset when running Express directly on localhost. |
+| `SRCA_SESSION_SECRET` | Random secret of at least 32 characters, shared by all app instances. |
+| `STAFF_COGNITO_DOMAIN`, `COGNITO_DOMAIN` | The respective HTTPS Managed login origins, without a trailing slash. |
+| `STAFF_COGNITO_ISSUER`, `COGNITO_ISSUER` | The respective token issuers, such as `https://cognito-idp.ap-southeast-2.amazonaws.com/ap-southeast-2_EXAMPLE`. These are distinct from the Managed login origins. |
+| `STAFF_COGNITO_CLIENT_ID`, `COGNITO_CLIENT_ID` | The respective app client IDs. |
+| `STAFF_COGNITO_CLIENT_SECRET`, `COGNITO_CLIENT_SECRET` | Set from secrets only for clients that were created with a client secret. |
+| `AWS_REGION`, `CRM_MAIL_FROM`, `STAFF_MAIL_FROM`, `STAFF_INVITATIONS_ENABLED` | SES region and authorized sender addresses. Use `true` to turn on staff invitations. See [email setup](#ses-and-staff-account-actions). |
+| `SRCA_MEDIA_BASE_URL` | Optional HTTPS directory for externally hosted, approved public media. Built-in assets and app-served database uploads use local routes. |
+| `SRCA_AI_ENABLED`, `SRCA_AI_BUDGET_USD`, `GEMINI_API_KEY` | Optional classification and reply drafts. Set the flag to `true`, supply a server-side key, and use an approved budget greater than zero and at most `$1` under the current code. The two features share that budget. [AI setup and limits](docs/ai-inquiry-classification.md#provider-secrets-limits-and-outages) |
 
-Test the database settings with `node db.js`. Without RDS, informational pages
-still render the current site copy. Database-driven listings and forms show an
-unavailable message until they can connect. Empty database results have their
-own page states.
+## Build and upload the release ZIP
 
-See [CRM setup](CRM-setup.md) for the protected CRM tab and optional email delivery.
+Package the **committed** version you intend to deploy. For a new environment, that includes your HTTPS config edits. The repository’s archive rules exclude local secrets, tests, and `node_modules` (including legacy tracked copies). Elastic Beanstalk installs packages from the committed npm manifests. [Source bundle requirements](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/applications-sourcebundle.html) · [Node.js dependencies](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/nodejs-platform-dependencies.html)
 
-## Staff record and upload management
+```powershell
+git status --short
+git rev-parse --short HEAD
+git archive --format=zip -o ../srca-deploy.zip HEAD
+tar -tf ../srca-deploy.zip
+```
 
-In the CRM, use **Manage records** on the Inquiries, Businesses, Projects, or
-Field visits tab. Select two rows and choose **Merge selected**, then choose the
-record to keep. **Delete selected** archives the checked records. Switch to
-**Archived and merged** to restore archived records or view merge history. Editors
-can use these record tools and the Documents tab. Full CRM editing and exports
-remain administrator-only.
+Confirm `server.js`, `package.json`, `package-lock.json`, `.ebextensions/https.config`, and `.platform/nginx/conf.d/srca-upload-limit.conf` are at the expected ZIP paths without a wrapping directory. Confirm no `.env`, `.git`, or `node_modules` entries. In Elastic Beanstalk, open the target environment and select **Upload and deploy**. Give the version a label containing the commit ID for traceability. Wait for deployment to finish before starting another update.
 
-In **CRM → Documents**, admins and editors can upload or replace annual reports and
-governance PDFs. The upload is saved in an Accountability draft. Review and publish
-the relevant section to make the document public. In **Website content → Manage CRM
-photos**, admins and editors can replace or withdraw a photo across its attachments.
+## Verify the deployment
+
+| Check | Expected result |
+| --- | --- |
+| Beanstalk and HTTPS | Environment is **Ready** and healthy, the expected version is active, and HTTP redirects to the intended HTTPS hostname. |
+| Database-backed public pages | `/api/impact-locations` returns JSON with a `locations` array. `/get-involved` shows pillar and support choices. An empty map can be valid before approved data is available. |
+| Inquiry and email | Submit a fictional inquiry with an address you control. Confirm it appears in CRM and the configured acknowledgment arrives. |
+| Staff sign-in and invitations | Sign in and out at `/admin/login`. Invite a test staff account, complete the temporary password change and configured MFA, then sign back in and confirm the assigned role. |
+| Field to public site | Open `/field/` as an admin or field staff member while online. Save a test visit with a photo offline, reconnect, and choose **Sync now**. Confirm a single pending visit in Admin. In staging, approve it and check the expected public stats, pin, and consent-cleared photo. |
+| CMS | Preview a draft in **Website content**. In staging, publish a test update and verify it on the public page. If using PDFs, upload one through **CRM → Documents** and publish its Accountability section. |
+| University projects | In staging, post an open problem, submit an application, confirm receipt and staff review, then verify team lead sign-in and reporting on a test milestone. |
+| Optional Gemini features | As an admin, use a fictional anonymized inquiry to verify classification and reply drafting within the approved budget. Confirm a reply opens in the staff email client only after approval. |
+
+### Troubleshooting
+
+| Symptom | First checks |
+| --- | --- |
+| Beanstalk reports 5xx or unhealthy instances | Read Beanstalk Events and instance logs. Check the ZIP root, dependency installation, Node platform, and whether the app started. For listener deployment errors, check the certificate region, hostname, and dedicated ALB configuration. |
+| Homepage opens but forms or data fail | The homepage can show bundled copy during a database outage. Check RDS connectivity, CA file, application credentials and privileges, and migration history. |
+| Cognito rejects the redirect or sign-in fails | Compare callback and sign-out URLs character for character. Check `SRCA_SITE_ORIGIN`, the app client’s pool, verified email, and the active staff row’s `sub` and normalized email. For loops behind HTTPS, check forwarded protocol handling. |
+| Email fails or account actions fail | Check SES sender verification, region, production access, instance profile permissions, and the AWS CLI on Beanstalk for account actions. |
+| PDF upload returns HTTP 413 | Confirm the nginx upload config was included at the expected archive path and the PDF is within the 10 MiB app limit. |
+
+## Run locally
+
+Use Node.js 24 and a development PostgreSQL database. To install in a clean runtime copy on Windows, first build the ZIP as above, then run these commands from the repository root. On macOS or Linux, extract the ZIP to a new directory and run the same npm commands there.
+
+```powershell
+Expand-Archive ../srca-deploy.zip ../srca-local
+Set-Location ../srca-local
+npm ci
+```
+
+Create a local `.env` in that directory with `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, and `SRCA_SITE_ORIGIN=http://localhost:8080`. Use a development database initialized as described above. Include the CA and TLS hostname settings when connecting to RDS. Add the Cognito and session settings only if testing sign-in, and leave live SES and Gemini credentials out of local testing unless you intend to use those services.
+
+```text
+node --env-file=.env db.js
+npm start
+```
+
+Open `http://localhost:8080`. Run `npm test` from a source checkout with dependencies installed. HTTP tests need local loopback access. The opt-in PostgreSQL integration tests use a separate Unix-socket setup and are skipped by default. See the [CMS test setup](docs/website-cms.md#local-tests) for the database test command.
 
 ## University projects
 
-Apply `database/university-project-workflow.sql` as the database owner before
-deploying code with the new University Projects tab. It depends on
-`site-integration.sql`, `admin-crm.sql`, `university-inquiries.sql`, and
-`inquiry-submission-protection.sql`. Apply `database/audit-logging.sql` and then
-`database/university-milestone-editing.sql` before deploying editable milestones.
+Admins post open problems and manage rubrics under **Admin → University Projects**. Applicants choose a problem at `/university-projects/apply`. Staff save rubric scores before deciding an application. Approval starts a funded milestone, and staff can add later milestones. Team leads can log in to submit progress reports. Staff accept reports and record payments already made so eligible projects appear on the public board. See [CRM email delivery](CRM-setup.md#email-delivery) for application receipts.
 
-Teams choose an open problem and submit an application without signing in at
-`/university-projects/apply`. Applications appear in **Admin → University Projects**
-and queue an email copy of the answers. See [CRM email delivery](CRM-setup.md#email-delivery)
-for the sender setup. **Earlier university inquiries** lets an admin link an
-existing submission to a problem and carry its proposal into the application queue.
+## Maintainer guides
 
-The admin **University Projects** page lists each problem with its applications.
-The **Manage** button beside each problem lets admins edit the description and
-application deadline, close or reopen applications,
-and add, edit, or remove scoring criteria. Existing reviews retain the criteria used
-when they were scored. The default rubric scores community need, feasibility,
-sustainability, and measuring results equally on a 0–5 scale. Existing configured
-rubrics are preserved. Editors and admins can save scores and enter reports.
-An admin approves the application with one funded milestone. Admins can edit its
-plan, add milestones as the project progresses, accept reports, and record money paid.
-Editors and team leads can file reports as each milestone becomes available.
-The CRM **University Projects** tab lists the same applications alongside inquiries and visits. A project appears in **Open problems** under
-**Funded university projects** when a milestone report is accepted and a payment is recorded for that milestone.
-The public card shows the approved project name, open problem, university, and
-latest funded milestone. Staff record completed payments in the
-portal after paying the team.
-
-## Existing university team accounts
-
-Use a Cognito user pool with a managed login domain and an app client configured
-for the authorization code grant with `openid` and `email` scopes. Register
-`<SRCA_SITE_ORIGIN>/auth/callback` as an allowed callback URL and
-`<SRCA_SITE_ORIGIN>/university-projects` as an allowed sign-out URL. For local
-Cognito callbacks use `http://localhost`, with the same port as `SRCA_SITE_ORIGIN`.
-
-| Variable | Value |
-| --- | --- |
-| `COGNITO_DOMAIN` | HTTPS managed login origin without a trailing slash. |
-| `COGNITO_ISSUER` | User-pool token issuer, such as `https://cognito-idp.ap-southeast-2.amazonaws.com/ap-southeast-2_EXAMPLE`. |
-| `COGNITO_CLIENT_ID` | App client ID. |
-| `COGNITO_CLIENT_SECRET` | Set only if the app client has a secret. |
-| `SRCA_SESSION_SECRET` | A shared random secret of at least 32 characters. Use the same value across app instances. |
-
-Team leads sign in with the verified email they used on the application. The app
-links the verified account to the team in `student_team_identity` so its lead can
-submit milestone reports. Existing team account links are preserved. University
-project administration uses the staff login.
-Admins, editors, and viewers can read applications and reports; decisions,
-budget approvals, report acceptance, and funding records require `admin`.
-
-Load an open `opportunity` and its `rubric_criterion` rows before taking
-applications. Reviewers enter the approved budget and milestone plan when
-approving an application. Staff accept each progress report and record the amount
-already paid. The site records releases in PostgreSQL and leaves payment
-processing to the organization.
-
-## Staff portal and field visits
-
-Share `<SRCA_SITE_ORIGIN>/admin/login` directly with staff. Use a separate Cognito
-user pool with **Managed login**, the Essentials or Plus feature plan, and a
-verified Amazon SES sender. Set password as the primary sign-in method, require
-MFA with email as the only factor, disable self-registration and federation, and
-use administrator-only account recovery. Register the site origin plus
-`/admin/auth/callback` as the callback URL and `/admin/login` as the sign-out URL.
-Use the authorization code grant with `openid` and `email` scopes. Apply the SRCA
-logo and Pacific Blue (`#124B78`) accent in the Managed login branding editor.
-See the [Cognito email MFA setup](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-mfa.html).
-
-| Variable | Value |
-| --- | --- |
-| `STAFF_COGNITO_DOMAIN` | Staff Managed login HTTPS origin without a trailing slash. |
-| `STAFF_COGNITO_ISSUER` | Token issuer for the staff pool, distinct from the university pool. |
-| `STAFF_COGNITO_CLIENT_ID` | Staff app client ID. |
-| `STAFF_COGNITO_CLIENT_SECRET` | Set if the staff app client has a secret. |
-
-In Cognito, create the invited user with an email and send the temporary
-password invitation. Leave the email unverified so Cognito verifies ownership
-with a code. In PostgreSQL, create the matching `staff_user` row with the
-Cognito `sub` as `identity_provider_subject`, the invited email as
-`email_display`, its trimmed lowercase value as `email_normalized`, and the
-assigned role. For existing staff moving to this pool, update the subject on
-their existing row to preserve their visit history. To revoke access, set
-`active = false` and disable the user in Cognito. The portal checks both the
-verified email and the active role on each request.
-
-| Role | Visit access |
-| --- | --- |
-| `admin` | Create and view all visits, change review status, withdraw photos; manage university decisions and funding records. |
-| `editor` | Create and view all visits, change review status, withdraw photos; read university applications/reports. |
-| `viewer` | View all visits, with read-only access. |
-| `field_staff` | Create visits and view only their own visits/photos; no office or university access. |
-
-The server permission policy is in `staff-permissions.js`. Route guards and
-displayed controls use the same policy. Every staff request loads the active
-role from PostgreSQL; an unknown role is denied. Roles supplied in forms or
-sessions do not grant permissions. See [staff access handoff](docs/staff-access.md)
-for the route matrix, test coverage, and remaining deployment checks.
-
-Before sharing the portal, use a test invitation to confirm initial setup with
-the email verification code, then sign out and confirm that a new sign-in
-requires both the password and another email code.
-
-### Manage staff accounts
-
-Open **Admin → Users** to see each account’s email, role, creation date and access
-status. Use **Invite user** to choose Admin, Editor, Field Staff, or Viewer. SES
-emails the assigned role, the sign-in link for that role, and a temporary password.
-**Password recovery** creates and emails a new temporary password through SES.
-Cognito requires a password change during sign-in. Role changes and revocation
-apply to existing online sessions. Deleting a user removes staff access and
-disables the linked Cognito profile while retaining their work and audit history.
-
-1. Apply `database/staff-user-management.sql` to RDS before deploying. It requires
-   `database/staff-invitations.sql` and `database/audit-logging.sql`. The roster uses
-   the original invitation audit date or a matching Cognito creation date for
-   older accounts. Where both are unavailable, it shows **Unknown**.
-2. Ensure the AWS CLI is available on the Beanstalk instances. Grant these actions
-   to the **EC2 instance profile role** on the staff Cognito user pool ARN only:
-   `cognito-idp:AdminCreateUser`, `cognito-idp:AdminGetUser`,
-   `cognito-idp:AdminSetUserPassword`, `cognito-idp:AdminUpdateUserAttributes`,
-   `cognito-idp:AdminUserGlobalSignOut`, and `cognito-idp:AdminDisableUser`.
-3. Give the same role `ses:SendEmail` on the verified SES sender identity.
-   Set `STAFF_MAIL_FROM` to the sender address, or use the existing `CRM_MAIL_FROM`.
-   Set `STAFF_INVITATIONS_ENABLED=true` to enable invitations. The app uses the
-   existing `STAFF_COGNITO_ISSUER` and `SRCA_SITE_ORIGIN`.
-4. Test invitations and recovery with an authorized test address. Sign in using
-   the temporary password, complete the password change and configured MFA,
-   and check that the account can access only its assigned app and actions.
-
-Visits start as pending. Approval makes the selected visit revision eligible
-for public site views. Rejecting it or returning it to pending removes that
-revision from public views. Visit notes and consent records stay private. The
-online form accepts up to three photos, compresses them on the device, and
-requires consent details for each identifiable person. Images are saved in RDS
-and use a public media route only while the visit is published and consent
-remains valid. Admins can withdraw a photo from the visit details screen.
-
-The KPIs tab shows all-time inquiry submissions and visits recorded under the
-`field_staff` or `editor` role. For older entries without a saved role, the
-count uses the recorder’s current role. Admins, editors, and viewers can access
-the KPIs and the CRM placeholder.
-
-### Field app sign-in
-
-Share **/field** with field staff and admins. It uses the staff Cognito managed
-login and returns authorized users to `/field/` after sign-in.
-
-In the existing staff Cognito app client, add
-`<SRCA_SITE_ORIGIN>/field/auth/callback` to **Allowed callback URLs** and
-`<SRCA_SITE_ORIGIN>/field/signed-out` to **Allowed sign-out URLs**. Keep the
-admin URLs and the staff pool's required email MFA. Use the exact origin,
-including the port for local testing (`http://localhost:8080` by default).
-
-Admins, editors, and field staff can use Field with a verified email on an
-active staff account. The Field session is stored separately in
-`public.site_session`. Sign-in needs connectivity.
-
-### Offline visit submission and sync status
-
-The visit form saves a submitted entry to this browser's IndexedDB and does not
-send it until staff taps **Sync now** on the field dashboard. Staff can request a
-sync while offline; requested entries retry when connectivity returns and when
-the field app becomes active again. Entries that have not been explicitly
-requested remain on the phone. The queue is scoped to the signed-in staff account;
-the server reuses the entry UUID as an idempotency key, so retrying a submission
-does not create a duplicate visit. The form shows visits waiting on this device
-and receipts confirmed by SRCA. Unsent photos, notes, and consent details remain
-in local browser storage until the server confirms receipt; use a screen-locked
-device and do not clear its browser data before syncing. If the page was closed
-while offline, reopen it when online to resume syncing. Conflict resolution for
-edits to an existing entry is a separate feature.
-
-## Published content
-
-The staff CMS is available at `/admin/content`. Admins/editors can save drafts,
-preview, publish, unpublish, and restore prior versions; viewers have read-only
-access. See [CMS workflow and local tests](docs/website-cms.md) for media consent,
-concurrent-edit safeguards, scope, and deployment checks. It reuses the existing
-schema; optional restricted-login grants are in `database/cms-grants.sql`.
-
-The map reads `public_impact_locations` and draws its locally bundled coastline.
-It publishes only field revisions selected for public display. A business profile
-is visible once it has a published field revision or a published `profile`
-section under the slug `business-<initiative_id>`. Its URL uses the initiative
-ID. Add an optional `people` section for the team blurb. Attach approved photos
-to the `gallery` section for the listing and profile. Employee figures come from
-the latest published record with a reported headcount per business.
-
-For page copy, create a `site_page` for the slug and a `page_section` with the
-matching key. The templates mark available keys with `<!--cms:section-key-->`.
-Publish a `section_version` with approved plain text, using blank lines between
-paragraphs. Story and photo attachments come from the published asset view.
-The relevant slugs are `home`, `work`, `education`, `basic-human-needs`,
-`job-creation`, `about`, `contact`, and `accountability`.
-
-- For Accountability, attach approved documents to `annual-reports` or
-  `governance`. Use the asset's `alt_text` as the link title.
-- For shared About and Contact details, use the `public-contact` section on
-  `contact` with JSON keys `email`, `phones`, `officeAddress`, and
-  `postalAddress`. The last three are arrays of strings. About and Contact
-  both show the published addresses.
-- Public headline results are calculated from approved field reports and show
-  their reporting date. A multi-pillar service event counts once in the overall
-  total and once under each associated pillar.
-- Store only approved public objects at the media delivery prefix. If consent
-  is withdrawn, the site stops rendering that asset. Remove or invalidate its
-  public URL at the media origin as part of the withdrawal.
-
-Get involved uses the seeded pillar and support options, and displays optional
-donor giving ranges after approved active rows are loaded into `giving_range`.
-Inquiries are saved to RDS for follow-up.
-
-## AI inquiry classification
-
-Administrators can open an inquiry's **AI classification and staff review** link
-in CRM. It uses a staff-approved anonymized summary and records suggestions and
-human overrides. **Approve & update CRM** applies the reviewed type, pillars and
-owner together; the original message, contact details and status are preserved.
-Older reviews have a separate **Apply reviewed choices to CRM** action. Gemini
-calls are disabled until a server-side key and an approved budget are configured.
-See [classification setup, privacy, limits and evaluation](docs/ai-inquiry-classification.md).
-
-## AI reply drafts
-
-From a CRM inquiry, choose **AI draft replies for staff review**. An administrator
-provides privacy-reviewed, anonymized instructions; Gemini suggests a first
-reply. Staff can edit the subject/message and approve or reject it. Only an
-approved, current draft can be prepared for the staff member's email application.
-Sending happens there; the website does not send the reply or mark it answered.
-The existing classification workflow is unchanged.
-
-Status: implemented and tested locally; **not deployed**. Before deployment, apply
-the additive [reply migration](database/ai-replies.sql) after the existing triage
-migration. Replies share the existing Gemini key, feature flag, total allowance,
-and hourly request limit. See [reply workflow and handoff](docs/ai-draft-replies.md).
-
-## Public inquiry spam and duplicate protection
-
-Status: implemented and tested locally; **not deployed**. Before releasing this
-code, apply database/inquiry-submission-protection.sql after site-integration.sql
-and admin-crm.sql. It adds submission receipts without changing existing records.
-
-Get Involved and university inquiries use hidden bot traps, origin checks,
-20 valid submissions/hour/IP and 5/hour/email independently of notification
-email settings. Retries of an accepted form do not create a second inquiry.
-Identical requests from new forms are matched for ten minutes. New follow-up
-messages remain separate inquiries, sharing one contact by normalized email.
-See [behavior, limits, testing and release handoff](docs/inquiry-submission-protection.md).
+- [Staff roles and access](docs/staff-access.md)
+- [CRM inquiries, business and project profiles, and email](CRM-setup.md)
+- [Website content, previews, and media consent](docs/website-cms.md)
+- [Public inquiry protection](docs/inquiry-submission-protection.md)
+- [AI classification](docs/ai-inquiry-classification.md) and [AI email drafts](docs/ai-draft-replies.md)

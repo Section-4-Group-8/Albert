@@ -1,5 +1,7 @@
 # Release handoff: AI replies and inquiry protection
 
+This is the handoff for the AI replies and inquiry protection release. For a new installation or the latest deployment steps, use the [deployment guide](README.md).
+
 This change combines the tested AI reply and intake-protection work with the latest main, including Reece's KPI updates. Reece owns the next Sydney deployment; no AWS or RDS changes were performed while preparing this push.
 
 ## Apply these two new migrations before deploying the new application
