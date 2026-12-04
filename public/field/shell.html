@@ -19,7 +19,10 @@
   <header class="mast">
     <div class="wrap mast-content">
       <a href="/" class="brand" aria-label="SRCA main site"><img src="/assets/icon-192.png" width="48" height="48" alt="">SRCA Field</a>
-      <span id="network" class="connection" role="status">Checking connection</span>
+      <div class="mast-actions">
+        <span id="network" class="connection" role="status">Checking connection</span>
+        <button class="secondary" type="button" id="sign-out" hidden>Sign out</button>
+      </div>
     </div>
   </header>
   <main id="main" class="wrap" tabindex="-1">
@@ -38,7 +41,6 @@
         <div class="row between entries-heading"><h2 id="entries-title">My entries</h2><button id="sync" class="secondary" type="button">Sync now</button></div>
         <div id="entry-list"></div>
       </section>
-      <button class="secondary" type="button" id="sign-out">Sign out</button>
     </section>
     <section id="editor" hidden>
       <button class="secondary" type="button" data-back-dashboard>← Back to dashboard</button>
@@ -91,7 +93,7 @@
     </section>
     <noscript><p>Enable JavaScript to save field entries on this phone.</p></noscript>
   </main>
-  <footer class="wrap"><a class="secondary" href="/field/privacy" target="_blank" rel="noopener" aria-label="Privacy policy">Privacy policy</a></footer>
+  <footer class="wrap field-footer"><a class="secondary" href="/field/privacy" target="_blank" rel="noopener" aria-label="Privacy policy">Privacy policy</a></footer>
   <dialog id="consent-dialog" aria-labelledby="consent-title">
     <form id="consent-form" class="stack">
       <div class="row between"><h2 id="consent-title">Consent for this photo</h2><button class="secondary" id="close-consent" type="button">Cancel</button></div>

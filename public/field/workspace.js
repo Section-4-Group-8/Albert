@@ -755,6 +755,7 @@
     try {
       context = await getContext();
       if (!owner || !context) throw new Error('Sign in online once and open the dashboard before going into the field.');
+      byId('sign-out').hidden = false;
       if (navigator.serviceWorker) {
         const registration = navigator.onLine ? navigator.serviceWorker.register('/field/worker.js')
           : navigator.serviceWorker.getRegistration('/field/');
