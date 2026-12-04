@@ -241,8 +241,20 @@
     const options = context.options.initiatives.filter(item =>
       (isBusiness || current.has_business_metrics) ? item.initiative_kind === 'business' : true);
     setOptions(val('initiative'), options.map(item => [item.initiative_id,item.name]),preferred,'Choose a project or business');
-    val('initiative').disabled = Boolean(current.base && !current.allowClassificationChange);
-    val('type').disabled = Boolean(current.has_business_metrics || (current.base && !current.allowClassificationChange));
+    const classificationLocked = Boolean(current.base && !current.allowClassificationChange);
+    val('initiative').disabled = classificationLocked;
+    val('type').disabled = classificationLocked || Boolean(current.has_business_metrics);
+    const classificationNote = byId('classification-note');
+    let help = '';
+    if (classificationLocked) {
+      help = 'The entry type and project or business stay fixed after approval. Other visit details can still be edited.';
+    } else if (current.has_business_metrics) {
+      help = 'This entry has saved business metrics. You can choose another business.';
+    } else if (current.has_service_metrics) {
+      help = 'This entry has saved people-served totals. Choose Project visit or People served.';
+    }
+    classificationNote.textContent = help;
+    classificationNote.hidden = !help;
     byId('business-fields').hidden = !isBusiness;
     byId('people-fields').hidden = isBusiness;
     val('people').required = val('type').value === 'people_served';
@@ -251,28 +263,37 @@
     for (const key of ['reportingMonth','employees','hours','revenue']) val(key).disabled = !isBusiness;
   }
 
+  function classificationFor(record) {
+    return {
+      allowClassificationChange: record.can_change_classification ??
+        (!record.public_revision_id && ['pending','rejected'].includes(record.status)),
+      has_business_metrics:record.has_business_metrics,
+      has_service_metrics:record.has_service_metrics,
+    };
+  }
+
   async function openEditor() {
     const id = new URLSearchParams(location.search).get('id');
     let wasBlocked = false;
     if (id) {
-      if (context.records.some(record => record.entry_id === id && record.field_archived_at)) {
+      const record = context.records.find(item => item.entry_id === id);
+      if (record?.field_archived_at) {
         throw new Error('Archived entries cannot be edited.');
       }
       const saved = await store.read(owner,id);
       if (saved?.requiresAdmin && !canDeleteRemote) throw new Error('This visit requires an administrator connection.');
       if (saved && ['draft','blocked'].includes(saved.status)) {
         current = { ...saved, status:'draft', syncRequested:false, error:undefined };
+        if (saved.base && record) Object.assign(current,classificationFor(record));
         wasBlocked = saved.status === 'blocked';
       } else {
-        const record = context.records.find(item => item.entry_id === id);
         if (!record || (saved && ['queued','conflict'].includes(saved.status))) {
           throw new Error('This entry is not available to edit. Open it from the dashboard.');
         }
         current = {
           owner, entry:id, revision:uniqueId(), base:record.revision_id, status:'draft',
           requiresAdmin: String(record.recorder_id ?? owner) !== owner,
-          allowClassificationChange:record.status === 'pending' && !record.public_revision_id,
-          has_business_metrics:record.has_business_metrics, has_service_metrics:record.has_service_metrics,
+          ...classificationFor(record),
           fields:{ type:record.entry_type, initiative:record.initiative_id, site:record.site_id, date:record.observed_on,
             latitude:record.latitude, longitude:record.longitude, note:record.note, people:record.people_served,
             reportingMonth:record.reporting_month, employees:record.employees, hours:record.hours, revenue:record.monthly_revenue,
