@@ -13,6 +13,7 @@
 .staff-header-account p { margin: 0; font-weight: 700; }
 .staff-header-account form { margin: 0; }
 .staff-footer { padding-block: 24px; }
+.staff-footer a, .staff-footer a:visited { color: var(--white); }
 .staff-intro { display: grid; gap: 8px; }
 .staff-content { display: grid; gap: 24px; padding-block: 32px 48px; }
 
