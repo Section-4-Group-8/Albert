@@ -52,6 +52,37 @@ button { font: inherit; }
 .container { width: min(100% - 2 * var(--gutter), 1200px); margin-inline: auto; }
 .section-spacing { padding-block: 64px; }
 
+.impact-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--impact-stat-width, 14rem)), 1fr));
+  gap: 12px;
+  max-width: 48rem;
+  margin: 12px 0 0;
+}
+.impact-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  padding: var(--impact-stat-padding, 20px);
+  border-radius: var(--radius);
+  background: var(--sand);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.impact-stat dt { font-weight: 700; }
+.impact-stat dd { margin: 0; }
+.impact-stat .impact-stat-value {
+  order: -1;
+  margin-bottom: 4px;
+  color: var(--ocean);
+  font-size: var(--impact-stat-size, clamp(1.875rem, 4vw, 2.75rem));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.12;
+}
+.impact-stat .impact-stat-value[data-unreported] { font-size: 1rem; font-weight: 400; }
+.impact-stat .impact-stat-context { margin-top: 6px; font-size: .875rem; }
+
 .pillar-initiatives { border-top: 1px solid var(--sand); }
 .pillar-initiatives > ul {
   display: grid;

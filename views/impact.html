@@ -42,18 +42,22 @@
           </div>
           <p id="location-status" role="status">Loading locations.</p>
           <article id="location-detail" tabindex="-1" hidden>
-            <dl class="location-facts" aria-live="polite">
-              <div><dt>Name</dt><dd><strong id="location-name"></strong><span id="location-type"></span></dd></div>
-              <div><dt>Location / site</dt><dd id="location-place"></dd></div>
-              <div><dt>Description</dt><dd id="location-description"></dd></div>
-            </dl>
-            <section class="location-metrics" aria-labelledby="location-metrics-heading">
-              <h3 id="location-metrics-heading">Impact stats</h3>
-              <dl>
-                <div><dt>People served</dt><dd id="location-people-served"></dd></div>
-                <div><dt>Employees</dt><dd id="location-employees"></dd></div>
+            <div aria-live="polite">
+              <dl class="location-facts">
+                <div><dt>Name</dt><dd><strong id="location-name"></strong><span id="location-type"></span></dd></div>
               </dl>
-            </section>
+              <section class="location-metrics" aria-labelledby="location-metrics-heading">
+                <h3 id="location-metrics-heading">Impact stats</h3>
+                <dl class="impact-stats">
+                  <div class="impact-stat"><dt>People served</dt><dd class="impact-stat-value" id="location-people-served"></dd></div>
+                  <div class="impact-stat"><dt>Employees</dt><dd class="impact-stat-value" id="location-employees"></dd></div>
+                </dl>
+              </section>
+              <dl class="location-facts location-description">
+                <div><dt>Location / site</dt><dd id="location-place"></dd></div>
+                <div><dt>Description</dt><dd id="location-description"></dd></div>
+              </dl>
+            </div>
             <section class="location-media" aria-labelledby="location-photos-heading">
               <h3 id="location-photos-heading">Photos</h3>
               <p id="location-photos-empty" hidden>No public photos available.</p>

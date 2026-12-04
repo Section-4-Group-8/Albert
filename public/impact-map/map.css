@@ -71,6 +71,7 @@
 #location-status { margin-top: 8px; }
 #location-detail { margin-top: 16px; }
 .location-facts { display: grid; gap: 12px; margin: 0; }
+.location-description { margin-top: 12px; }
 .location-facts > div { border-top: 1px solid #d8e1e4; padding-top: 12px; }
 .location-facts dt, .location-metrics h3, .location-media h3 { color: var(--ocean); font-size: 1rem; font-weight: 700; }
 .location-facts dd { margin: 4px 0 0; overflow-wrap: anywhere; }
@@ -78,8 +79,12 @@
 #location-type { display: block; color: var(--green); font-size: .875rem; }
 #location-description { white-space: pre-line; }
 .location-metrics, .location-media { border-top: 1px solid #d8e1e4; margin-top: 12px; padding-top: 12px; }
-.location-metrics dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0 0; }
-.location-metrics dd { margin: 4px 0 0; font-weight: 700; }
+.location-metrics .impact-stats {
+  --impact-stat-width: 7.25rem;
+  --impact-stat-size: clamp(1.625rem, 2.4vw, 2rem);
+  --impact-stat-padding: 12px;
+  gap: 8px;
+}
 #location-photos { display: grid; gap: 8px; list-style: none; padding: 0; margin: 8px 0 0; }
 #location-photos img { display: block; width: 100%; height: auto; border-radius: var(--radius); }
 .map-directory { margin-top: 32px; }

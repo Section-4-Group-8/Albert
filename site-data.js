@@ -134,23 +134,34 @@ function displayDate(value, monthOnly = false) {
   }).format(new Date(value + 'T00:00:00Z'));
 }
 
+const impactNumberFormat = new Intl.NumberFormat('en');
+
+function impactStat(label, value, context) {
+  return `<div class="impact-stat">
+    <dt>${escapeHtml(label)}</dt>
+    <dd class="impact-stat-value">${impactNumberFormat.format(BigInt(value))}</dd>
+    <dd class="impact-stat-context">${escapeHtml(context)}</dd>
+  </div>`;
+}
+
 async function fieldResults(pillar = null) {
   const { rows: [result] } = await getPool().query(`
     SELECT s.people_served, s.observed_through::text, e.employees, e.reported_through::text
     FROM public_employment_results e
     LEFT JOIN public_service_results s ON s.pillar_code IS NOT DISTINCT FROM $1::text
   `, [pillar]);
-  const count = value => new Intl.NumberFormat('en').format(BigInt(value));
   const items = [];
   if (result.people_served != null) {
-    items.push(`<li><strong>${count(result.people_served)}</strong> people served across recorded service events through ${displayDate(result.observed_through)}</li>`);
+    items.push(impactStat('People served', result.people_served,
+      `Across recorded service events through ${displayDate(result.observed_through)}.`));
   }
   if ((pillar === null || pillar === 'job_creation') && result.employees != null) {
-    items.push(`<li><strong>${count(result.employees)}</strong> employees across the latest published headcount report for each reporting business. Most recent reporting month ${displayDate(result.reported_through, true)}.</li>`);
+    items.push(impactStat('Employees', result.employees,
+      `From each reporting business’s latest published headcount. Most recent reporting month: ${displayDate(result.reported_through, true)}.`));
   }
   return `<section class="container section-spacing" id="impact" aria-labelledby="recorded-results-title">
     <h2 id="recorded-results-title">Results from approved field reports</h2>
-    ${items.length ? `<ul>${items.join('')}</ul>` : '<p>No approved field results are available yet.</p>'}
+    ${items.length ? `<dl class="impact-stats">${items.join('')}</dl>` : '<p>No approved field results are available yet.</p>'}
   </section>`;
 }
 
@@ -183,5 +194,5 @@ async function pillarInitiatives(pillar) {
 
 module.exports = {
   applySections, displayDate, documents, escapeHtml, fieldResults, findOrCreateContact, httpError, pillarInitiatives,
-  input, mediaUrl, paragraphs, photos, publishedSections, recordId, sectionMarkup, transaction,
+  impactStat, input, mediaUrl, paragraphs, photos, publishedSections, recordId, sectionMarkup, transaction,
 };

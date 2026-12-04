@@ -168,8 +168,11 @@ function showLocation(location, center = false) {
   if (location.profileUrl) profile.href = location.profileUrl;
 
   const { peopleServed, employees } = location.stats;
-  byId('location-people-served').textContent = peopleServed == null ? 'Not reported' : numberFormat.format(peopleServed);
-  byId('location-employees').textContent = employees == null ? 'Not reported' : numberFormat.format(employees);
+  for (const [id, value] of [['location-people-served', peopleServed], ['location-employees', employees]]) {
+    const count = byId(id);
+    count.toggleAttribute('data-unreported', value == null);
+    count.textContent = value == null ? 'Not reported' : numberFormat.format(value);
+  }
 
   renderPhotos(location);
   const point = markers.find(marker => marker.location.id === selectedId)?.point;

@@ -1,5 +1,5 @@
 const { getPool } = require('./db');
-const { displayDate, escapeHtml, mediaUrl, paragraphs, photos, publishedSections, sectionMarkup } = require('./site-data');
+const { displayDate, escapeHtml, impactStat, mediaUrl, paragraphs, photos, publishedSections, sectionMarkup } = require('./site-data');
 
 async function businesses(id = null) {
   const { rows } = await getPool().query(`
@@ -82,8 +82,8 @@ async function renderProfile(template, profile, preview) {
     startDate: escapeHtml(profile.started_on),
     startLabel: displayDate(profile.started_on),
     team: team ? sectionMarkup(team) : '',
-    people: profile.employees == null ? '' : `<div><dt>People employed</dt>
-      <dd>${escapeHtml(profile.employees)} as reported in ${displayDate(profile.reporting_month, true)}</dd></div>`,
+    people: profile.employees == null ? '' : `<dl class="impact-stats">${impactStat('People employed',
+      profile.employees, `Reported in ${displayDate(profile.reporting_month, true)}.`)}</dl>`,
     gallery: gallery ? `<div class="profile-photo" aria-label="Business photos">${gallery}</div>` : '',
     progress: sections.has('progress') ? sectionMarkup(sections.get('progress'))
       : progress ? paragraphs(progress) : '<p>Progress has yet to be published.</p>',
