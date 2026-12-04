@@ -33,23 +33,34 @@ function form(action, csrf, body, button, extra = '') {
   </form>`;
 }
 
-function opportunityCards(records) {
+function opportunityCards(records, funded) {
   if (!records.length) return '<p>There are no open problems accepting applications right now.</p>';
-  return `<div class="project-grid">${records.map(item => `<article class="pillar">
-    <h3>${h(item.title)}</h3>${paragraphs(item.problem)}
-    ${item.closes_on ? `<p>Apply by ${displayDate(item.closes_on)}</p>` : ''}
-    <a class="button project-apply" href="${applyPath}?opportunity=${h(item.opportunity_id)}" aria-label="Apply for ${h(item.title)}">Apply</a>
-  </article>`).join('')}</div>`;
+  return `<div class="project-grid">${records.map(item => {
+    const projects = funded.filter(project => String(project.opportunity_id) === String(item.opportunity_id));
+    return `<article class="pillar">
+      <h3>${h(item.title)}</h3>${paragraphs(item.problem)}
+      ${item.closes_on ? `<p>Apply by ${displayDate(item.closes_on)}</p>` : ''}
+      <section class="approved-projects" aria-label="Approved projects for ${h(item.title)}">
+        <h4>Approved projects</h4>
+        ${projects.length
+          ? `<ul>${projects.map(project => `<li><strong>${h(project.title)}</strong> · ${h(project.university_name)} · reached milestone ${h(project.milestone_number)}</li>`).join('')}</ul>`
+          : '<p>No approved project has reached a publicly reportable funded milestone yet.</p>'}
+      </section>
+      <a class="button project-apply" href="${applyPath}?opportunity=${h(item.opportunity_id)}" aria-label="Apply for ${h(item.title)}">Apply</a>
+    </article>`;
+  }).join('')}</div>`;
 }
 
-function fundedCards(records) {
-  if (!records.length) return '';
+function fundedCards(records, openOpportunities) {
+  const openIds = new Set(openOpportunities.map(item => String(item.opportunity_id)));
+  const past = records.filter(item => !openIds.has(String(item.opportunity_id)));
+  if (!past.length) return '';
+  const grouped = Map.groupBy(past, item => String(item.opportunity_id));
   return `<section class="project-funded" aria-labelledby="funded-projects">
-    <h3 id="funded-projects">Funded university projects</h3>
-    <div class="project-grid">${records.map(item => `<article class="pillar">
-      <h4>${h(item.title)}</h4><p>${h(item.university_name)}</p>
-      ${item.opportunity_title !== item.title ? '<p>Open problem · ' + h(item.opportunity_title) + '</p>' : ''}
-      <p>Reached milestone ${h(item.milestone_number)} and received funding.</p>
+    <h3 id="funded-projects">Approved projects linked to past problems</h3>
+    <div class="project-grid">${[...grouped.values()].map(projects => `<article class="pillar">
+      <h4>${h(projects[0].opportunity_title)}</h4>
+      <ul>${projects.map(item => `<li><strong>${h(item.title)}</strong> · ${h(item.university_name)} · reached milestone ${h(item.milestone_number)}</li>`).join('')}</ul>
     </article>`).join('')}</div>
   </section>`;
 }
@@ -280,8 +291,8 @@ function registerUniversityRoutes(app, { readView, renderPage, layout = readView
 
   app.get(board, async (_req, res) => {
     const [open, funded] = await Promise.all([opportunities(), fundedProjects()]);
-    const body = readView('university-projects').replace('{{opportunities}}', () => opportunityCards(open))
-      .replace('{{fundedProjects}}', () => fundedCards(funded))
+    const body = readView('university-projects').replace('{{opportunities}}', () => opportunityCards(open, funded))
+      .replace('{{fundedProjects}}', () => fundedCards(funded, open))
       .replace('{{receiptNotice}}', process.env.CRM_MAIL_FROM ? 'SRCA emails a copy of your application. ' : '');
     send(res, 'University project board', body);
   });

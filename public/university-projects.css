@@ -5,6 +5,10 @@
 .project-grid .pillar { display: flex; flex-direction: column; }
 .project-grid .project-apply { align-self: start; margin-top: auto; }
 .project-grid .pillar > p:last-of-type { margin-bottom: 1rem; }
+.approved-projects { margin-top: 16px; padding-top: 12px; border-top: 1px solid #d5dcd7; }
+.approved-projects h4 { margin: 0 0 8px; font: 700 1rem/1.3 var(--font-body); }
+.approved-projects ul, .project-funded ul { margin: 0; padding-left: 20px; }
+.approved-projects li + li, .project-funded li + li { margin-top: 8px; }
 .project-inquiry-error { padding: .75rem 1rem; border-left: 4px solid #962c27; background: #fff3ed; color: #76241e; }
 .project-band { background: var(--sand); }
 .project-steps { padding-inline-start: 24px; }
