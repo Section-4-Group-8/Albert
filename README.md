@@ -52,6 +52,7 @@ $migrations = @(
   'staff-user-management.sql',
   'ai-triage.sql',
   'ai-replies.sql',
+  'newsletter.sql',
   'seed.sql'
 )
 foreach ($migration in $migrations) {
@@ -101,6 +102,16 @@ Grant `ses:SendEmail` on the verified sender identity to the Beanstalk **EC2 ins
 - `cognito-idp:AdminUserGlobalSignOut`
 - `cognito-idp:AdminDisableUser`
 
+### Newsletter
+
+Apply `database/newsletter.sql` before deploying. It imports active CRM inquiries with an explicit newsletter opt-in. Imported subscribers do not receive a new welcome email.
+
+The newsletter uses `NEWSLETTER_MAIL_FROM` when set and falls back to `CRM_MAIL_FROM`. Verify that sender in SES and include it in the instance profile's `ses:SendEmail` permission. Set `SRCA_SITE_ORIGIN` to the public HTTPS origin so recipients can load newsletter photos and unsubscribe.
+
+Admins and editors can open **Newsletter**, choose an inclusive visit date range, and review published visit facts and excerpts before sending them to Gemini. Staff notes are shown separately so editors can copy only details suitable for public use. The existing Gemini API key, staff AI switch, and shared budget apply. The model uses photo captions, and selected consent-cleared photos load from the public site when the email is opened. A period can include up to 25 visits and an issue can include up to four photos.
+
+Review the saved preview before choosing **Send newsletter**. Delivery runs in the background and the draft shows counts for SES acceptance, opt-outs, failures, and uncertain outcomes. If acceptance is uncertain, check SES delivery telemetry before resending. Test with a controlled address in staging before sending to your live list.
+
 ### Create the first administrator
 
 An existing administrator can invite subsequent users from **Admin → Users → Invite user** after setting `STAFF_INVITATIONS_ENABLED=true`. To bootstrap a new environment, create the first administrator in the **staff Cognito pool** and deliver their temporary credentials securely. Confirm the inbox belongs to the intended administrator and the Cognito account’s `email_verified` attribute is `true`. Copy the account’s `sub` from Cognito. With the database owner connection, insert the initial role through `psql`, replacing the two example values before running it.
@@ -131,8 +142,9 @@ In the Beanstalk environment, set application environment properties and attach 
 | `STAFF_COGNITO_CLIENT_ID`, `COGNITO_CLIENT_ID` | The respective app client IDs. |
 | `STAFF_COGNITO_CLIENT_SECRET`, `COGNITO_CLIENT_SECRET` | Set from secrets only for clients that were created with a client secret. |
 | `AWS_REGION`, `CRM_MAIL_FROM`, `STAFF_MAIL_FROM`, `STAFF_INVITATIONS_ENABLED` | SES region and authorized sender addresses. Use `true` to turn on staff invitations. See [email setup](#ses-and-staff-account-actions). |
+| `NEWSLETTER_MAIL_FROM` | Optional verified newsletter sender. Defaults to `CRM_MAIL_FROM`. |
 | `SRCA_MEDIA_BASE_URL` | Optional HTTPS directory for externally hosted, approved public media. Built-in assets and app-served database uploads use local routes. |
-| `SRCA_AI_ENABLED`, `SRCA_AI_BUDGET_USD`, `GEMINI_API_KEY` | Optional classification and reply drafts. Set the flag to `true`, supply a server-side key, and use an approved budget greater than zero and at most `$1` under the current code. The two features share that budget. [AI setup and limits](docs/ai-inquiry-classification.md#provider-secrets-limits-and-outages) |
+| `SRCA_AI_ENABLED`, `SRCA_AI_BUDGET_USD`, `GEMINI_API_KEY` | Optional classification, reply drafts, and newsletter drafts. Set the flag to `true`, supply a server-side key, and use an approved shared budget greater than zero and at most `$1` under the current code. [AI setup and limits](docs/ai-inquiry-classification.md#provider-secrets-limits-and-outages) |
 
 ## Build and upload the release ZIP
 
