@@ -2,14 +2,18 @@
 
 Albert runs the Solomon Rise & Care Association public website, staff portal, and offline-capable field app. Express serves all three from one Elastic Beanstalk environment and connects to PostgreSQL on Amazon RDS.
 
+- **Public site** at `/` includes the Impact Map at `/impact`, Businesses and Projects at `/businesses`, the three pillar pages under `/work`, Accountability, the University Projects board at `/university-projects`, and the Get Involved form at `/get-involved`.
+- **Staff portal** at `/admin` provides visit review, KPIs, CRM, website content, university project management, and newsletters. Administrators also manage staff accounts and review the audit log.
+- **Field app** at `/field/` lets administrators and field staff capture visits, photos, and consent offline after signing in and opening the workspace online. Field staff see their own visit history. Reconnect to sync and check that the entry reached Admin before clearing browser storage.
+
 - **Updating SRCA’s existing site?** Follow [Deploy an update](#deploy-an-update) first.
 - **Setting up a new environment?** Start with [Set up AWS](#set-up-aws), then follow the database, sign-in, and deployment steps in order.
 - **Running locally?** See [Run locally](#run-locally).
 
 ## Deploy an update
 
-1. Identify the intended Elastic Beanstalk environment, RDS database, and release commit. The current SRCA deployment is documented for **Sydney (`ap-southeast-2`)**. Record the running application version and confirm a current RDS backup or snapshot.
-2. Compare the release against the environment’s migration history and [apply only the missing migrations](#initialize-or-upgrade-postgresql). Keep the existing environment properties, secret references, DNS, and Cognito app clients unless the release requires a change.
+1. Identify the intended Elastic Beanstalk environment, RDS database, and release commit. The committed HTTPS configuration targets **`https://srca.4-08.is404.net`** in **Sydney (`ap-southeast-2`)**. Record the running application version and confirm a current RDS backup or snapshot.
+2. Compare the release against the environment’s migration history and [apply only the missing migrations](#initialize-or-upgrade-postgresql). If the release needs the editorial photos, follow the [website photo import](#import-website-photos). Keep the existing environment properties, secret references, DNS, and Cognito app clients unless the release requires a change.
 3. [Build and upload the release ZIP](#build-and-upload-the-release-zip). Wait for the update to finish and confirm the expected version is active.
 4. Run the [post-deployment checks](#verify-the-deployment). If a rollback is needed, redeploy the previous compatible Beanstalk application version and keep the additive database migrations. In particular, older intake code can fail to recognize submission keys recorded by the newer receipt workflow. Confirm compatibility before rolling back intake or pause the affected forms.
 
@@ -61,7 +65,9 @@ foreach ($migration in $migrations) {
 }
 ```
 
-`seed.sql` loads required pillar and support choices. Add businesses and projects in **CRM**, and post open problems in **University Projects**. Publish site copy in **Website content**. Load any approved site lookup rows and active donor giving ranges in PostgreSQL from SRCA’s reference data. These records are absent on a fresh install. Use the migration list above as the install manifest. `03-crm.sql` targets a legacy schema, `admin-inquiry-followup.sql` grants access already covered by `admin-crm.sql`, and `relocate-sample-visits.sql` updates demonstration data.
+The final file, [`seed.sql`](database/seed.sql), loads the required pillar and support choices. Load approved visit sites and active donor giving ranges from SRCA's reference data. Add businesses and projects in **CRM**, post open problems in **University Projects**, and publish updates to bundled copy in **Website content**.
+
+Use the list above as the install manifest. `03-crm.sql` targets a legacy schema, and `admin-inquiry-followup.sql` grants access already covered by `admin-crm.sql`. For a disposable demo database, [`seed_demo.sql`](database/seed_demo.sql) previews SAMPLE records by default. Its opt-in switch replaces SAMPLE initiatives and their associated records, so use it only in a demo environment. `relocate-sample-visits.sql` also targets demonstration data.
 
 Create a separate **application login**. In `psql`, while connected to the application database as an authorized role administrator, run the following once. Use `\password` to set the generated password interactively and store it in Secrets Manager. The application connects as `srca_web` in this example. Database migrations continue to use the owner account.
 
@@ -73,7 +79,7 @@ GRANT srca_app_role TO srca_web;
 
 ### Existing database
 
-Check the applied migration history and confirm a backup. Skip `schema.sql` and apply only missing files from the list in order, as the database owner, before uploading code that depends on them. Elastic Beanstalk does not run these migrations. Record the database, commit, and filenames applied for each release.
+Check the environment's deployment records and confirm a backup. Skip `schema.sql` and apply only missing files from the list in order, as the database owner, before uploading code that depends on them. The app has no automatic migration runner. Record the database, commit, and filenames applied for each release.
 
 ### Import website photos
 
@@ -113,6 +119,8 @@ Grant `ses:SendEmail` on the verified sender identity to the Beanstalk **EC2 ins
 ### Newsletter
 
 Apply `database/newsletter.sql` before deploying. It imports active CRM inquiries with an explicit newsletter opt-in. Imported subscribers do not receive a new welcome email.
+
+Visitors can subscribe from the homepage or opt in on **Get Involved**. PostgreSQL deduplicates normalized email addresses. Each new active subscription queues one welcome email, and every newsletter issue includes an unsubscribe link. Gemini requires outbound HTTPS access to `generativelanguage.googleapis.com`.
 
 The newsletter uses `NEWSLETTER_MAIL_FROM` when set and falls back to `CRM_MAIL_FROM`. Verify that sender in SES and include it in the instance profile's `ses:SendEmail` permission. Set `SRCA_SITE_ORIGIN` to the public HTTPS origin so recipients can load newsletter photos and unsubscribe.
 
@@ -160,10 +168,18 @@ Package the **committed** version you intend to deploy. For a new environment, t
 
 ```powershell
 git status --short
-git rev-parse --short HEAD
-git archive --format=zip -o ../srca-deploy.zip HEAD
-tar -tf ../srca-deploy.zip
+$commit = git rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Could not identify the release commit.' }
+$shortCommit = git rev-parse --short $commit
+$releaseDirectory = Join-Path (Split-Path -Parent (Get-Location).Path) 'packaged launches'
+New-Item -ItemType Directory -Path $releaseDirectory -Force | Out-Null
+$releaseZip = Join-Path $releaseDirectory "srca-deploy-$shortCommit.zip"
+git archive --format=zip -o "$releaseZip" $commit
+if ($LASTEXITCODE -ne 0) { throw 'Release ZIP creation failed.' }
+tar -tf "$releaseZip"
 ```
+
+Run the commands from the repository root. The ZIP goes to the sibling `packaged launches` folder. Review anything listed by `git status --short` and commit any intended release changes before packaging.
 
 Confirm `server.js`, `package.json`, `package-lock.json`, `.ebextensions/https.config`, and `.platform/nginx/conf.d/srca-upload-limit.conf` are at the expected ZIP paths without a wrapping directory. Check that the archive excludes `.env`, `.git`, `node_modules`, `database/`, and any nested ZIPs. In Elastic Beanstalk, open the target environment and select **Upload and deploy**. Give the version a label containing the commit ID for traceability. Wait for deployment to finish before starting another update.
 
@@ -172,13 +188,14 @@ Confirm `server.js`, `package.json`, `package-lock.json`, `.ebextensions/https.c
 | Check | Expected result |
 | --- | --- |
 | Beanstalk and HTTPS | Environment is **Ready** and healthy, the expected version is active, and HTTP redirects to the intended HTTPS hostname. |
-| Database-backed public pages | `/api/impact-locations` returns JSON with a `locations` array. `/get-involved` shows pillar and support choices. An empty map can be valid before approved data is available. |
+| Database-backed public pages | `/api/impact-locations` returns JSON with a `locations` array. Select a listed initiative on `/impact` and check its pin, stats, and profile link. Verify that published businesses and projects appear in `/businesses` and on their associated pillar pages. `/get-involved` shows pillar and support choices. An empty map can be valid before approved data is available. |
 | Inquiry and email | Submit a fictional inquiry with an address you control. Confirm it appears in CRM and the configured acknowledgment arrives. |
 | Staff sign-in and invitations | Sign in and out at `/admin/login`. Invite a test staff account, complete the temporary password change and configured MFA, then sign back in and confirm the assigned role. |
 | Field to public site | Open `/field/` as an admin or field staff member while online. Save a test visit with a photo offline, reconnect, and choose **Sync now**. Confirm a single pending visit in Admin. In staging, approve it and check the expected public stats, pin, and consent-cleared photo. |
-| CMS | Preview a draft in **Website content**. In staging, publish a test update and verify it on the public page. If using PDFs, upload one through **CRM → Documents** and publish its Accountability section. |
+| CMS | Preview a draft in **Website content**. In staging, publish a test update and verify it on the public page. If using PDFs, upload one through **CRM → Documents** and publish its Accountability section. If you imported website photos, check a hero or gallery on a pillar page. |
 | University projects | In staging, post an open problem, submit an application, confirm receipt and staff review, then verify team lead sign-in and reporting on a test milestone. |
 | Optional Gemini features | As an admin, use a fictional anonymized inquiry to verify classification and reply drafting within the approved budget. Confirm a reply opens in the staff email client only after approval. |
+| Newsletter | In staging with a controlled subscriber list, sign up from the homepage and repeat with the same address. Confirm one welcome email. Check the inquiry-form opt-in. With Gemini enabled, draft and preview an issue, send it, then verify the delivery count and unsubscribe link. |
 
 ### Troubleshooting
 
@@ -192,15 +209,13 @@ Confirm `server.js`, `package.json`, `package-lock.json`, `.ebextensions/https.c
 
 ## Run locally
 
-Use Node.js 24 and a development PostgreSQL database. To install in a clean runtime copy on Windows, first build the ZIP as above, then run these commands from the repository root. On macOS or Linux, extract the ZIP to a new directory and run the same npm commands there.
+Use Node.js 24 and a development PostgreSQL database. Install dependencies from the repository root.
 
 ```powershell
-Expand-Archive ../srca-deploy.zip ../srca-local
-Set-Location ../srca-local
 npm ci
 ```
 
-Create a local `.env` in that directory with `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, and `SRCA_SITE_ORIGIN=http://localhost:8080`. Use a development database initialized as described above. Include the CA and TLS hostname settings when connecting to RDS. Add the Cognito and session settings only if testing sign-in, and leave live SES and Gemini credentials out of local testing unless you intend to use those services.
+Create a local `.env` at the repository root with `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER`, `PGPASSWORD`, and `SRCA_SITE_ORIGIN=http://localhost:8080`. Use a development database initialized as described above. Include the CA and TLS hostname settings when connecting to RDS. Add the Cognito and session settings only if testing sign-in, and leave live SES and Gemini credentials out of local testing unless you intend to use those services.
 
 ```text
 node --env-file=.env db.js
@@ -212,6 +227,12 @@ Open `http://localhost:8080`. Run `npm test` from a source checkout with depende
 ## University projects
 
 Admins post open problems and manage rubrics under **Admin → University Projects**. Applicants choose a problem at `/university-projects/apply`. Staff save rubric scores before deciding an application. Approval starts a funded milestone, and staff can add later milestones. Team leads can log in to submit progress reports. Staff accept reports and record payments already made so eligible projects appear on the public board. See [CRM email delivery](CRM-setup.md#email-delivery) for application receipts.
+
+## Maintain public data and content
+
+- Use **Visits** to review field submissions. Only published visit data feeds the public visit-based pins and metrics. Public visit photos require publication consent.
+- Use **CRM** to update businesses and project profiles. The Impact Map can also display a project pin configured directly in CRM. Public initiative links open the relevant business or project profile. See [CRM setup](CRM-setup.md).
+- Use **Website content** to preview and publish editorial updates. Use **CRM → Documents** to upload Accountability PDFs, then publish the corresponding section. See [Website content, previews, and media consent](docs/website-cms.md).
 
 ## Maintainer guides
 
