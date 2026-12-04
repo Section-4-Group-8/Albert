@@ -87,6 +87,32 @@ function photos(assets) {
   }).join('');
 }
 
+async function databasePhotos(html, pageSlug) {
+  const slots = [...html.matchAll(/<!--database-photos:([\w-]+)-->/g)].map(match => match[1]);
+  if (!slots.length) return html;
+  const { rows } = await getPool().query(`SELECT placement.section_key, asset.photo_id, asset.photo_name, asset.alt_text, asset.caption
+    FROM site_photo_placement placement
+    JOIN site_photo_asset asset USING (photo_id)
+    WHERE placement.page_slug = $1 AND placement.section_key = ANY($2::text[])
+      AND asset.publication_consent_confirmed AND asset.consent_confirmed_on IS NOT NULL AND asset.withdrawn_at IS NULL
+    ORDER BY placement.section_key, placement.display_order, asset.photo_id`, [pageSlug, [...new Set(slots)]]);
+  const grouped = new Map();
+  for (const row of rows) {
+    if (!grouped.has(row.section_key)) grouped.set(row.section_key, []);
+    grouped.get(row.section_key).push(row);
+  }
+  return html.replace(/<!--database-photos:([\w-]+)-->/g, (_, key) => {
+    const assets = grouped.get(key) || [];
+    const image = asset => `<img${key === 'hero-photo' ? ' class="hero-photo"' : ''} src="/media/site-photos/${escapeHtml(asset.photo_id)}" alt="${escapeHtml(asset.alt_text)}" loading="${key === 'hero-photo' || key.endsWith('-hero') ? 'eager' : 'lazy'}"${key === 'hero-photo' || key.endsWith('-hero') ? ' fetchpriority="high"' : ''} decoding="async">`;
+    if (key === 'hero-photo' || key.endsWith('-hero') || key.endsWith('-photo')) {
+      const asset = assets[0];
+      return asset ? image(asset) + (key === 'hero-photo' || !asset.caption ? '' : `<figcaption>${escapeHtml(asset.caption)}</figcaption>`) : '';
+    }
+    const figures = assets.map(asset => `<figure>${image(asset)}${asset.caption ? `<figcaption>${escapeHtml(asset.caption)}</figcaption>` : ''}</figure>`).join('');
+    return figures ? `<div class="photo-grid database-photo-grid">${figures}</div>` : '';
+  });
+}
+
 async function publishedSections(slug) {
   const { rows } = await getPool().query(`
     SELECT p.section_key, p.content, a.item_type, a.storage_key, a.story_text, a.alt_text
@@ -199,6 +225,11 @@ async function pillarInitiatives(pillar) {
 }
 
 module.exports = {
+<<<<<<< Updated upstream
   applySections, displayDate, documents, escapeHtml, fieldResults, findOrCreateContact, httpError, pillarInitiatives,
   impactStat, input, mediaUrl, paragraphs, photos, publishedSections, recordId, sectionMarkup, transaction,
+=======
+  applySections, databasePhotos, displayDate, documents, escapeHtml, fieldResults, findOrCreateContact, httpError,
+  input, mediaUrl, paragraphs, photos, publishedSections, recordId, sectionMarkup, transaction,
+>>>>>>> Stashed changes
 };

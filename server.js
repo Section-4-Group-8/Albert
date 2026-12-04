@@ -10,7 +10,11 @@ const getImpactLocations = require('./impact-locations');
 const { businesses, cards, projectCards, projectProfile, renderProfile, renderProjectProfile } = require('./business-profiles');
 const { readUpload } = require('./crm/businesses');
 const { renderInquiry, submitPublicInquiry } = require('./inquiries');
+<<<<<<< Updated upstream
 const { applySections, documents, escapeHtml, fieldResults, httpError, pillarInitiatives, publishedSections, recordId, sectionMarkup } = require('./site-data');
+=======
+const { applySections, databasePhotos, documents, escapeHtml, fieldResults, httpError, publishedSections, recordId, sectionMarkup } = require('./site-data');
+>>>>>>> Stashed changes
 const { registerUniversityRoutes } = require('./university-pages');
 const { registerAdminRoutes, staffPage } = require('./admin-pages');
 const { logServerError, responseError } = require('./request-errors');
@@ -48,16 +52,6 @@ for (const [name, route] of Object.entries(canonicalPages)) {
   app.get('/' + name + '.html', (_req, res) => res.redirect(route));
 }
 app.use(express.static(publicDirectory));
-app.get('/assets/:name', (req, res, next) => {
-  const { name } = req.params;
-  if (!/^[^/\\]+\.png$/i.test(name)) return next();
-
-  const root = path.join(publicDirectory, 'assets', 'photos');
-  res.sendFile(name.replace(/\.png$/i, '.jpg'), { root }, error => {
-    if (error?.status === 404) return next();
-    if (error) next(error);
-  });
-});
 
 function readView(name) {
   return readFileSync(path.join(__dirname, 'views', name + '.html'), 'utf8');
@@ -137,8 +131,13 @@ async function editorialPage(slug, html, { results = false, pillar = null, conta
     }
     const pillarNames = new Map(labels.rows.map(row => [row.pillar_code, row.label]));
     const withEditorial = applySections(html, sections, renderers, preview?.decorate);
+<<<<<<< Updated upstream
     return withEditorial.replace('<!--field-results-->', () => resultContent)
       .replace('<!--pillar-initiatives-->', () => initiativeContent)
+=======
+    const withPhotos = await databasePhotos(withEditorial, slug);
+    return withPhotos.replace('<!--field-results-->', () => resultContent)
+>>>>>>> Stashed changes
       .replace(/<!--pillar:(\w+)-->(.*?)<!--\/pillar-->/g, (_, code, original) => (
         pillarNames.has(code) ? escapeHtml(pillarNames.get(code)) : original
       ));
@@ -202,6 +201,16 @@ app.get('/media/business-photos/:id', async (req, res) => {
   }
   const jpeg = await readUpload(req.params.id, true);
   res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).type('image/jpeg').send(jpeg);
+});
+app.get('/media/site-photos/:id', async (req, res) => {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(req.params.id)) {
+    throw httpError(404, 'Photo not found.');
+  }
+  const { rows: [photo] } = await getPool().query(`SELECT jpeg FROM site_photo_asset
+    WHERE photo_id = $1 AND publication_consent_confirmed AND consent_confirmed_on IS NOT NULL
+      AND withdrawn_at IS NULL`, [req.params.id]);
+  if (!photo) throw httpError(404, 'Photo not found.');
+  res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }).type('image/jpeg').send(photo.jpeg);
 });
 
 app.get('/accountability', async (_req, res) => res.send(await renderEditorial('accountability')));
