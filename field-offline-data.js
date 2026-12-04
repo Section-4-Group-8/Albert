@@ -18,6 +18,10 @@ async function bootstrap(staffId, role) {
       sm.people_served, bm.employees, bm.hours::text, bm.monthly_revenue::text,
       left(bm.reporting_month::text,7) AS reporting_month, bm.currency_code,
       coalesce(v.decision,'pending') AS status,
+      (f.public_revision_id IS NULL AND NOT EXISTS (
+        SELECT 1 FROM entry_review approval JOIN entry_revision reviewed USING(revision_id)
+        WHERE reviewed.entry_id=f.entry_id AND approval.decision='approved'
+      )) AS can_change_classification,
       EXISTS (SELECT 1 FROM entry_revision hx JOIN business_metrics hbm USING(revision_id) WHERE hx.entry_id=f.entry_id) AS has_business_metrics,
       EXISTS (SELECT 1 FROM entry_revision hx JOIN service_metrics hsm USING(revision_id) WHERE hx.entry_id=f.entry_id) AS has_service_metrics,
       ARRAY(SELECT x.revision_id FROM entry_revision x WHERE x.entry_id=f.entry_id AND x.field_sync_state='conflict') AS conflicts,

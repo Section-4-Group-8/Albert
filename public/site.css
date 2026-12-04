@@ -191,7 +191,7 @@ figcaption { margin-top: 8px; font-size: .875rem; }
 .footer-links li { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; }
 .footer-links a { display: inline-flex; align-items: center; min-height: 36px; color: inherit; text-decoration: none; }
 .footer-links a:hover { text-decoration: underline; }
-.footer-name { grid-column: 1 / -1; }
+.footer-name { grid-column: 1 / -1; color: inherit; text-underline-offset: .2em; }
 .site-footer :focus-visible { outline-color: var(--gold); }
 
 @media (max-width: 960px) {
@@ -214,6 +214,8 @@ figcaption { margin-top: 8px; font-size: .875rem; }
   .hero-copy { padding: 0; }
   .mission { margin-top: 16px; }
   .hero-photo { aspect-ratio: 1.33; }
+  .hero-actions { justify-content: center; }
+  .footer-name { justify-self: center; text-align: center; }
   .impact-layout { grid-template-columns: 1fr; gap: 16px; }
   .stat-list li { padding-inline: 12px; }
   .stat-list li:first-child { padding-inline-start: 0; border-inline-start: 0; }

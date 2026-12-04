@@ -58,7 +58,7 @@
     `<label>${esc(label)}<input name="${name}" value="${esc(value)}" ${attrs}></label>`;
   const selectField = (name, label, values, selected, placeholder) =>
     `<label>${esc(label)}<select name="${name}">${options(values, selected, placeholder)}</select></label>`;
-  const formFooter = label => `<p><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a></p><p data-form-error role="alert"></p><div><button class="button" type="submit">${label}</button></div>`;
+  const formFooter = label => `<p><a href="/privacy" target="_blank" rel="noopener">Privacy policy</a></p><p data-form-error role="alert"></p><div><button class="button" type="submit">${label}</button></div>`;
 
   async function request(path, method = 'GET', body) {
     const headers = {};
@@ -309,7 +309,7 @@
     return table(['Contact', 'Type and pillar', 'Status', 'Owner', 'Received', 'Actions'], entries.map(item => `
       ${rowStart(item)}<td data-label="Record" data-sort-value="${esc(item.name)}"><div><span class="crm-name">${esc(item.name)}</span><p class="crm-meta">${esc(item.organization_name || item.email)}</p></div></td>
       <td data-label="Type" data-sort-value="${esc(choices.types[item.inquiry_type])}"><div>${esc(choices.types[item.inquiry_type])}<p class="crm-meta">${esc([projectLabel(item), pillarNames(item.pillars)].filter(Boolean).join(" · "))}</p></div></td>
-      <td data-label="Status" data-sort-value="${esc(choices.status[item.status] || item.status)}"><div>${badge(item.status, choices.status)}${item.needs_response ? '<br><span class="crm-pill" data-state="overdue">Response overdue</span>' : ''}</div></td>
+      <td data-label="Status" data-sort-value="${esc(choices.status[item.status] || item.status)}"><div class="crm-status-stack">${badge(item.status, choices.status)}${item.needs_response ? '<span class="crm-pill" data-state="overdue">Response overdue</span>' : ''}</div></td>
       <td data-label="Owner">${esc(item.owner_email || 'Unassigned')}</td><td data-label="Received">${tableDate(item.submitted_at)}</td>
       <td data-label="Actions">${action('Open', 'edit-inquiry', item.inquiry_id)}</td></tr>`), true);
   }
@@ -379,8 +379,11 @@
 ${item.receipt ? `<details><summary>Original university inquiry</summary>
         <p class="crm-meta">${item.receipt.sent_at ? "Email copy sent" : item.receipt.attempt_count >= 8 ? "Email copy failed" : "Email copy queued"}</p>
         <p class="crm-message">${esc(item.receipt.receipt_text)}</p></details>` : ''}
-      ${inquiryId ? `<p><a href="/admin/records/inquiries/${esc(inquiryId)}">View merge history</a></p>` : ''}
-      ${inquiryId && actor.role === 'admin' ? `<p><a href="/admin/inquiries/${esc(inquiryId)}/triage">AI classification and staff review</a> · <a href="/admin/inquiries/${esc(inquiryId)}/replies">AI draft replies for staff review</a></p>` : ''}<form id="crm-edit-inquiry"><div class="fields-grid">
+      ${inquiryId ? `<div class="crm-record-actions" aria-label="Inquiry tools">
+        <a class="crm-secondary" href="/admin/records/inquiries/${esc(inquiryId)}">View merge history</a>
+        ${actor.role === 'admin' ? `<a class="crm-secondary" href="/admin/inquiries/${esc(inquiryId)}/triage">AI classification and staff review</a>
+        <a class="crm-secondary" href="/admin/inquiries/${esc(inquiryId)}/replies">AI draft replies for staff review</a>` : ''}
+      </div>` : ''}<form id="crm-edit-inquiry"><div class="fields-grid">
         ${owner}${inquiryId ? selectField('status', 'Status', choices.status, item.status) : ''}</div>
         <div data-inquiry-fields class="field-stack"></div>
         ${inquiryId ? item.replied ? '<p class="crm-meta">Staff reply recorded.</p>' : '<label class="field-check"><input type="checkbox" name="responded">Record that staff replied</label>' : ''}

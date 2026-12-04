@@ -73,18 +73,24 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     ...(can(staff, 'staff.manage') ? [[users, 'Users']] : []),
     ...(can(staff, 'audit.read') ? [[auditLog, 'Audit log']] : []),
   ] : [];
+  const navigationLinks = tabs.map(([url, label]) => `<li><a href="${url}"${url === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('');
   const navigation = tabs.length ? `<nav class="staff-tabs" aria-label="Staff navigation">
-    <ul class="container nav-list">${tabs.map(([url, label]) => `<li><a href="${url}"${url === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}</ul>
+    <ul class="container nav-list staff-desktop-nav">${navigationLinks}</ul>
+    <details class="staff-menu container"><summary>Menu</summary>
+      <ul class="nav-list">${navigationLinks}
+        <li class="staff-menu-signout"><form method="post" action="/admin/logout">${csrf(req)}<button class="button" type="submit">Sign out</button></form></li>
+      </ul>
+    </details>
   </nav>` : '';
   const header = `<a class="skip-link" href="#main-content">Skip to content</a>
     <header class="site-header staff-header"><div class="container header-layout">
       <a class="brand" href="/" aria-label="SRCA main site"><img src="/assets/srca-full-color.svg" width="370" height="104" alt=""></a>
       <div class="staff-header-account">
         <p>Admin site</p>
-        ${staff ? `<form method="post" action="/admin/logout">${csrf(req)}<button class="button" type="submit">Sign out</button></form>` : ''}
+        ${staff ? `<form class="staff-desktop-signout" method="post" action="/admin/logout">${csrf(req)}<button class="button" type="submit">Sign out</button></form>` : ''}
       </div>
     </div></header>${navigation}`;
-  const footer = '<footer class="site-footer staff-footer"><div class="container"><p>Solomon Rise &amp; Care Association · Staff portal</p><p><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a></p></div></footer>';
+  const footer = '<footer class="site-footer staff-footer"><div class="container"><p>Solomon Rise &amp; Care Association · Staff portal</p><p><a href="/privacy" target="_blank" rel="noopener">Privacy policy</a></p></div></footer>';
   const main = `<main id="main-content" tabindex="-1">
     <section class="hero"><div class="container staff-intro"><h1>${h(title)}</h1></div></section>
     <div class="container staff-content">${body}</div></main>`;
@@ -162,7 +168,7 @@ function visitForm(req, options, error) {
       <p id="visit-sync-message" class="staff-notice" role="status" aria-live="polite">Unsent entries are saved on this device until SRCA confirms receipt. Protect this device; queued photos and consent details remain here until they sync.</p>
       <ul id="visit-sync-list"></ul>
     </section>
-    <p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a> explains how SRCA uses and protects this information.</p>
+    <p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy</a> explains how SRCA uses and protects this information.</p>
     <p id="visit-submit-error" class="staff-notice" role="alert" hidden></p>
     <div class="staff-actions"><button class="button" type="submit">Save visit</button><a href="${visitList}">Cancel</a></div>
   </form><script src="/photo-upload.js" defer></script><script src="/admin-visit.js" defer></script><script src="/admin-visit-sync.js" defer></script>`;
@@ -287,7 +293,7 @@ function invitationForm(req, error) {
         </select>
         <p id="invite-role-help">Admins manage both apps. Editors edit the admin site. Field Staff use the field app for their own visits. Viewers have read-only admin access.</p>
       </div>
-      <p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a> explains how SRCA uses and protects this information.</p>
+      <p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy</a> explains how SRCA uses and protects this information.</p>
       <div><button class="button" type="submit">Send invitation</button></div>
     </form>` : '<p>Staff invitations are disabled in this environment.</p>'}
   </section>`;
@@ -395,7 +401,7 @@ function registerAdminRoutes(app, layout) {
       }
     }
     send(req, res, 'Staff portal', `<div class="staff-heading"><h2>${ownOnly(req.staff) ? 'My pending visits' : 'Pending visits'}</h2>${createLink(req)}</div>
-      <p><a href="${visitList}?status=pending">View all ${ownOnly(req.staff) ? 'my ' : ''}pending visits</a></p>
+      <p><a class="button" href="${visitList}?status=pending">View all ${ownOnly(req.staff) ? 'my ' : ''}pending visits</a></p>
       ${pending.length ? visitTable(pending, 'Pending visits', can(req.staff, 'inquiries.read')) : '<p>No visits are awaiting review.</p>'}
       ${showInquiries ? `<section class="staff-stack"><div class="staff-heading"><h2>Inquiries needing a response</h2>${can(req.staff, 'crm.manage') ? `<a href="${crm}?status=overdue">View overdue inquiries in CRM</a>` : ''}</div>
         <p>Flagged when five full business days have passed without a staff reply.</p>${overdue}</section>` : ''}`, portal);

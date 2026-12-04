@@ -21,6 +21,7 @@
   const now = () => new Date(Date.now() + 11*60*60*1000).toISOString().slice(0,10);
   const val = key => form.elements.namedItem(key);
   const cval = key => consentForm.elements.namedItem(key);
+  const photoPreview = photo => photo.bytes ? new Blob([photo.bytes],{type:'image/jpeg'}) : photo.blob;
   const message = value => {
     const notice = byId('app-message');
     notice.textContent = value || '';
@@ -66,6 +67,18 @@
     return 'Sync paused. Your unsent entries are still on this phone.';
   }
 
+  async function refreshContext() {
+    const currentOwner = owner;
+    const data = await store.api('bootstrap');
+    if (owner === currentOwner) {
+      context = data;
+      await store.setDevice('context:' + currentOwner, {
+        ...data, records: data.records.filter(record => String(record.recorder_id) === currentOwner),
+      });
+    }
+    return data;
+  }
+
   async function getContext() {
     const previous = await store.getDevice('owner');
     canDeleteRemote = false;
@@ -93,11 +106,7 @@
     canDeleteRemote = session.canDelete === true;
     await store.setDevice('owner',owner);
     try {
-      const data = await store.api('bootstrap');
-      await store.setDevice('context:' + owner, {
-        ...data, records: data.records.filter(record => String(record.recorder_id) === owner),
-      });
-      return data;
+      return await refreshContext();
     } catch (error) {
       const cached = await store.getDevice('context:' + owner);
       if (!cached) throw error;
@@ -232,8 +241,20 @@
     const options = context.options.initiatives.filter(item =>
       (isBusiness || current.has_business_metrics) ? item.initiative_kind === 'business' : true);
     setOptions(val('initiative'), options.map(item => [item.initiative_id,item.name]),preferred,'Choose a project or business');
-    val('initiative').disabled = Boolean(current.base && !current.allowClassificationChange);
-    val('type').disabled = Boolean(current.has_business_metrics || (current.base && !current.allowClassificationChange));
+    const classificationLocked = Boolean(current.base && !current.allowClassificationChange);
+    val('initiative').disabled = classificationLocked;
+    val('type').disabled = classificationLocked || Boolean(current.has_business_metrics);
+    const classificationNote = byId('classification-note');
+    let help = '';
+    if (classificationLocked) {
+      help = 'The entry type and project or business stay fixed after approval. Other visit details can still be edited.';
+    } else if (current.has_business_metrics) {
+      help = 'This entry has saved business metrics. You can choose another business.';
+    } else if (current.has_service_metrics) {
+      help = 'This entry has saved people-served totals. Choose Project visit or People served.';
+    }
+    classificationNote.textContent = help;
+    classificationNote.hidden = !help;
     byId('business-fields').hidden = !isBusiness;
     byId('people-fields').hidden = isBusiness;
     val('people').required = val('type').value === 'people_served';
@@ -242,28 +263,37 @@
     for (const key of ['reportingMonth','employees','hours','revenue']) val(key).disabled = !isBusiness;
   }
 
+  function classificationFor(record) {
+    return {
+      allowClassificationChange: record.can_change_classification ??
+        (!record.public_revision_id && ['pending','rejected'].includes(record.status)),
+      has_business_metrics:record.has_business_metrics,
+      has_service_metrics:record.has_service_metrics,
+    };
+  }
+
   async function openEditor() {
     const id = new URLSearchParams(location.search).get('id');
-    let repairSavedPhotos = false;
+    let wasBlocked = false;
     if (id) {
-      if (context.records.some(record => record.entry_id === id && record.field_archived_at)) {
+      const record = context.records.find(item => item.entry_id === id);
+      if (record?.field_archived_at) {
         throw new Error('Archived entries cannot be edited.');
       }
       const saved = await store.read(owner,id);
       if (saved?.requiresAdmin && !canDeleteRemote) throw new Error('This visit requires an administrator connection.');
       if (saved && ['draft','blocked'].includes(saved.status)) {
-        current = { ...saved, status:'draft' };
-        repairSavedPhotos = saved.status === 'blocked';
+        current = { ...saved, status:'draft', syncRequested:false, error:undefined };
+        if (saved.base && record) Object.assign(current,classificationFor(record));
+        wasBlocked = saved.status === 'blocked';
       } else {
-        const record = context.records.find(item => item.entry_id === id);
         if (!record || (saved && ['queued','conflict'].includes(saved.status))) {
           throw new Error('This entry is not available to edit. Open it from the dashboard.');
         }
         current = {
           owner, entry:id, revision:uniqueId(), base:record.revision_id, status:'draft',
           requiresAdmin: String(record.recorder_id ?? owner) !== owner,
-          allowClassificationChange:record.status === 'pending' && !record.public_revision_id,
-          has_business_metrics:record.has_business_metrics, has_service_metrics:record.has_service_metrics,
+          ...classificationFor(record),
           fields:{ type:record.entry_type, initiative:record.initiative_id, site:record.site_id, date:record.observed_on,
             latitude:record.latitude, longitude:record.longitude, note:record.note, people:record.people_served,
             reportingMonth:record.reporting_month, employees:record.employees, hours:record.hours, revenue:record.monthly_revenue,
@@ -278,14 +308,6 @@
 
     for (const key of ['type','date','latitude','longitude','note','people','reportingMonth','employees','hours','revenue']) {
       if (current.fields[key] != null) val(key).value = current.fields[key];
-    }
-    if (repairSavedPhotos) {
-      for (const photo of current.photos) {
-        if (photo.reuse || !photo.blob) continue;
-        photo.blob = await compressedPhoto(photo.blob);
-        photo.id = uniqueId();
-        photo.next = 0;
-      }
     }
     setOptions(val('site'), context.options.sites.map(item => [item.site_id,item.name]),current.fields.site,'Choose a site');
     const pillars = byId('pillar-options');
@@ -303,7 +325,7 @@
     byId('entry-title').textContent = id ? 'Edit field entry' : 'New field entry';
     renderPhotos();
     byId('editor').hidden = false;
-    if (!id || repairSavedPhotos) await persist();
+    if (!id || wasBlocked) await persist();
     if (!current.base && !val('latitude').value && navigator.permissions) {
       navigator.permissions.query({ name:'geolocation' }).then(permission => {
         if (permission.state === 'granted' && !val('latitude').value) byId('gps').click();
@@ -323,8 +345,7 @@
   }
   function persist() {
     snapshot();
-    // IndexedDB performs its own structured clone. Copy the mutable form objects here,
-    // while retaining Blob references, instead of asking Safari to clone the photo twice.
+    // Snapshot mutable form objects. IndexedDB clones the photo bytes when saving.
     const data = {
       ...current,
       fields:{ ...current.fields, pillars:[...(current.fields.pillars || [])] },
@@ -380,10 +401,16 @@
       if (photo.reuse) {
         item.append(html('h3','Photo from previous version'),html('p','Its saved consent follows this photo.'));
       } else {
-        const preview = html('img',null,'thumb');
-        preview.src = URL.createObjectURL(photo.blob);
-        photoUrls.push(preview.src);
-        preview.alt = 'Attached photo preview';
+        const image = photoPreview(photo);
+        if (image?.size) {
+          const preview = html('img',null,'thumb');
+          preview.src = URL.createObjectURL(image);
+          photoUrls.push(preview.src);
+          preview.alt = 'Attached photo preview';
+          item.append(preview);
+        } else {
+          item.append(html('p','The photo is unavailable on this phone. Remove it and add it again.'));
+        }
         const photoName = html('label','Photo name (required)');
         const name = document.createElement('input');
         name.maxLength = 120;
@@ -415,7 +442,7 @@
           void persist().catch(()=>{});
         });
         label.append(people);
-        item.append(preview,photoName,description,label);
+        item.append(photoName,description,label);
         if (photo.identifiable === true) {
           for (const [index,person] of photo.people.entries()) {
             const row = html('div',null,'row between');
@@ -427,7 +454,7 @@
             item.append(row);
           }
           const sign = button('Collect signature',() => openConsent(photo));
-          sign.disabled = photo.people.length >= 15;
+          sign.disabled = !image?.size || photo.people.length >= 15;
           item.append(sign);
         }
       }
@@ -490,7 +517,7 @@
           const blob = await new Promise(resolve => canvas.toBlob(resolve,'image/jpeg',quality));
           if (!blob) throw new Error('This browser could not convert the photo to JPEG. Try another photo.');
           const cleaned = await jpegWithoutMetadata(blob);
-          if (cleaned.size <= 250000) return cleaned;
+          if (cleaned.size <= store.maxPhotoBytes) return cleaned;
         }
       }
       throw new Error('This photo could not be reduced below 250 KB. Try cropping it or choosing a smaller image.');
@@ -504,7 +531,7 @@
     consentForm.reset();
     byId('consent-error').textContent = '';
     byId('consent-statement').textContent = fieldPhotoConsent.statement;
-    consentUrl = URL.createObjectURL(photo.blob);
+    consentUrl = URL.createObjectURL(photoPreview(photo));
     byId('consent-photo').src = consentUrl;
     updateConsent();
     modal.showModal();
@@ -599,7 +626,8 @@
     saveStatus('Preparing photo…');
     try {
       const blob = await compressedPhoto(file);
-      current.photos.push({ id:uniqueId(),blob,name:file.name.slice(0,120),alt:'',identifiable:null,confirmed:false,people:[],next:0 });
+      const bytes = await blob.arrayBuffer();
+      current.photos.push({ id:uniqueId(),bytes,name:file.name.slice(0,120),alt:'',identifiable:null,confirmed:false,people:[],next:0 });
       await persist();
     } catch (error) { saveStatus(error.message || 'This photo could not be loaded.'); }
     finally { previewBusy=false; renderPhotos(); }
@@ -644,16 +672,19 @@
     submit.disabled = true;
     try {
       for (const photo of current.photos) {
-        if (photo.reuse || !photo.blob) continue;
-        if (photo.blob.type === 'image/jpeg' && photo.blob.size <= 250000) continue;
-        saveStatus('Compressing photos before saving…');
-        photo.blob = await compressedPhoto(photo.blob);
-        photo.id = uniqueId();
-        photo.next = 0;
-      }
-      if (current.photos.some(photo => !photo.reuse &&
-        (!photo.blob || photo.blob.type !== 'image/jpeg' || photo.blob.size > 250000))) {
-        throw new Error('Every photo must be a compressed JPEG under 250 KB before this visit can be saved.');
+        if (photo.reuse) continue;
+        try {
+          photo.bytes = await store.photoBytes(photo);
+        } catch (error) {
+          const source = photoPreview(photo);
+          if (!source?.size) throw error;
+          saveStatus('Compressing photos before saving…');
+          const compressed = await compressedPhoto(source);
+          photo.bytes = await compressed.arrayBuffer();
+          photo.id = uniqueId();
+          photo.next = 0;
+        }
+        delete photo.blob;
       }
       current.status = 'queued';
       await persist();
@@ -682,11 +713,7 @@
     byId('sync').disabled = true;
     try {
       const changed = await store.sync();
-      if (update || changed) {
-        const refreshed = await store.api('bootstrap');
-        context = refreshed;
-        await store.setDevice('context:' + owner,refreshed);
-      }
+      if (update || changed) await refreshContext();
       if (update) message('Sync checked. You can see each entry’s status below.');
     } catch (error) { message(onlineError(error)); }
     finally {
@@ -696,14 +723,16 @@
     }
   }
   byId('sync').addEventListener('click',async () => {
-    const count = await requestSync();
-    if (!navigator.onLine) {
-      message(count ? 'Sync requested. The saved entries will send when this device reconnects.'
-        : 'There are no submitted entries waiting to send.');
-      await dashboard();
-    } else {
-      void sync(true);
-    }
+    try {
+      const count = await requestSync();
+      if (!navigator.onLine) {
+        message(count ? 'Sync requested. The saved entries will send when this device reconnects.'
+          : 'There are no submitted entries waiting to send.');
+        await dashboard();
+      } else {
+        void sync(true);
+      }
+    } catch (error) { message(onlineError(error)); }
   });
   byId('sign-out').addEventListener('click',async event => {
     const control = event.currentTarget;
@@ -726,6 +755,7 @@
     try {
       context = await getContext();
       if (!owner || !context) throw new Error('Sign in online once and open the dashboard before going into the field.');
+      byId('sign-out').hidden = false;
       if (navigator.serviceWorker) {
         const registration = navigator.onLine ? navigator.serviceWorker.register('/field/worker.js')
           : navigator.serviceWorker.getRegistration('/field/');
@@ -734,7 +764,9 @@
           return registerSync();
         }).catch(() => message('Offline setup did not finish. Reopen the app when connected.'));
         navigator.serviceWorker.addEventListener('message', event => {
-          if (event.data?.type === 'field-sync-complete' && !editor) void sync(true);
+          if (event.data?.type === 'field-sync-complete' && !editor && owner && !syncing) {
+            void refreshContext().then(() => dashboard()).catch(error => message(onlineError(error)));
+          }
         });
       }
       if (editor) await openEditor();
@@ -746,8 +778,11 @@
       }
       window.addEventListener('online',() => { network(); void sync(true); });
       window.addEventListener('offline',network);
+      window.addEventListener('pageshow',event => {
+        if (event.persisted) { network(); void sync(true); }
+      });
       document.addEventListener('visibilitychange',() => {
-        if (document.visibilityState === 'visible') void sync(true);
+        if (document.visibilityState === 'visible') { network(); void sync(true); }
       });
       setInterval(() => void sync(),30000);
       void sync();
