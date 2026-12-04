@@ -53,6 +53,7 @@ const canonicalPages = {
 for (const [name, route] of Object.entries(canonicalPages)) {
   app.get('/' + name + '.html', (_req, res) => res.redirect(route));
 }
+app.use('/assets', express.static(path.join(publicDirectory, 'assets'), { maxAge: '1h' }));
 app.use(express.static(publicDirectory));
 
 function readView(name) {

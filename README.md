@@ -53,7 +53,6 @@ $migrations = @(
   'ai-triage.sql',
   'ai-replies.sql',
   'newsletter.sql',
-  'site-photo-assets.sql',
   'seed.sql'
 )
 foreach ($migration in $migrations) {
@@ -76,7 +75,13 @@ GRANT srca_app_role TO srca_web;
 
 Check the applied migration history and confirm a backup. Skip `schema.sql` and apply only missing files from the list in order, as the database owner, before uploading code that depends on them. Elastic Beanstalk does not run these migrations. Record the database, commit, and filenames applied for each release.
 
-`site-photo-assets.sql` creates the website photo tables, grants read access to the app, and imports SRCA's approved page photos and placements. Apply it to existing environments that have yet to receive the photo import. The website and staff preview can render page content before this import, with the database-backed photos appearing once it is applied.
+### Import website photos
+
+On a new database or an existing environment that still needs the photo import, run the following as the database owner from the checkout's `database/` directory. The import creates the website photo tables, grants the app read access, and loads the approved photos and placements from the adjacent `site-photo-assets.csv` file.
+
+```sh
+psql -X -v ON_ERROR_STOP=1 -f site-photo-assets-copy.sql
+```
 
 ## Configure sign-in and email
 
@@ -151,7 +156,7 @@ In the Beanstalk environment, set application environment properties and attach 
 
 ## Build and upload the release ZIP
 
-Package the **committed** version you intend to deploy. For a new environment, that includes your HTTPS config edits. The repository’s archive rules exclude local secrets, tests, and `node_modules` (including legacy tracked copies). Elastic Beanstalk installs packages from the committed npm manifests. [Source bundle requirements](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/applications-sourcebundle.html) · [Node.js dependencies](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/nodejs-platform-dependencies.html)
+Package the **committed** version you intend to deploy. For a new environment, that includes your HTTPS config edits. The archive rules exclude local secrets, dependencies, tests, project documentation, previous ZIPs, and the `database/` folder. Run database migrations and photo imports separately from the checkout for the same release. Elastic Beanstalk installs packages from the committed npm manifests. [Source bundle requirements](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/applications-sourcebundle.html) · [Node.js dependencies](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/nodejs-platform-dependencies.html)
 
 ```powershell
 git status --short
@@ -160,7 +165,7 @@ git archive --format=zip -o ../srca-deploy.zip HEAD
 tar -tf ../srca-deploy.zip
 ```
 
-Confirm `server.js`, `package.json`, `package-lock.json`, `.ebextensions/https.config`, and `.platform/nginx/conf.d/srca-upload-limit.conf` are at the expected ZIP paths without a wrapping directory. Confirm no `.env`, `.git`, or `node_modules` entries. In Elastic Beanstalk, open the target environment and select **Upload and deploy**. Give the version a label containing the commit ID for traceability. Wait for deployment to finish before starting another update.
+Confirm `server.js`, `package.json`, `package-lock.json`, `.ebextensions/https.config`, and `.platform/nginx/conf.d/srca-upload-limit.conf` are at the expected ZIP paths without a wrapping directory. Check that the archive excludes `.env`, `.git`, `node_modules`, `database/`, and any nested ZIPs. In Elastic Beanstalk, open the target environment and select **Upload and deploy**. Give the version a label containing the commit ID for traceability. Wait for deployment to finish before starting another update.
 
 ## Verify the deployment
 
