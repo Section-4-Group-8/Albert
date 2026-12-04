@@ -2,13 +2,18 @@
 .accountability-intro { max-width: 64ch; margin-top: 16px; }
 
 .money-flow { display: grid; gap: 16px; max-width: 1100px; margin-top: 28px; }
-.money-flow-path { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1.25fr); align-items: stretch; gap: 12px; }
-.money-flow-restricted { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); max-width: 720px; }
+.money-flow-path { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: 12px; }
+.money-flow-restricted { max-width: 720px; }
 .money-flow-node { padding: 16px; border: 1px solid #c9d3d2; border-radius: var(--radius); background: var(--white); }
-.money-flow-node h3 { margin: 0 0 8px; font: 700 1rem/1.35 var(--font-body); }
+.money-flow-node :is(h3, h4) { margin: 0 0 8px; font: 700 1rem/1.35 var(--font-body); }
 .money-flow-node p { margin: 0; }
-.money-flow-node ul { margin: 0; padding-left: 20px; }
+.money-flow-node ul { margin: 0; padding-inline-start: 20px; }
+.money-flow-node ul li + li { margin-top: 4px; }
 .money-flow-arrow { align-self: center; color: var(--ocean); font-size: 1.5rem; font-weight: 700; }
+.money-flow-arrow-down { justify-self: center; line-height: 1; }
+.money-flow-programs { padding: clamp(12px, 3vw, 24px); border-radius: var(--radius); background: var(--sand); }
+.money-flow-programs > h3 { margin-bottom: 16px; }
+.money-flow-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
 .spending-table {
   width: 100%;
   max-width: 760px;
@@ -48,6 +53,6 @@
 
 @media (max-width: 640px) {
   .accountability-grid { grid-template-columns: 1fr; }
-  .money-flow-path, .money-flow-restricted { grid-template-columns: minmax(0, 1fr); }
-  .money-flow-arrow { justify-self: center; transform: rotate(90deg); line-height: 1; }
+  .money-flow-path, .money-flow-options { grid-template-columns: minmax(0, 1fr); }
+  .money-flow-path > .money-flow-arrow { justify-self: center; transform: rotate(90deg); line-height: 1; }
 }
