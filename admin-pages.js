@@ -70,6 +70,7 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     ...(can(staff, 'university.read') ? [[portal + '/university-projects', 'University Projects']] : []),
     ...(can(staff, 'office.read') ? [[kpis, 'KPIs']] : []),
     ...(can(staff, 'crm.read') ? [[crm, 'CRM']] : []),
+    ...(can(staff, 'newsletter.manage') ? [[portal + '/newsletter', 'Newsletter']] : []),
     ...(can(staff, 'content.read') ? [[portal + '/content', 'Website content']] : []),
     ...(can(staff, 'staff.manage') ? [[users, 'Users']] : []),
     ...(can(staff, 'audit.read') ? [[auditLog, 'Audit log']] : []),

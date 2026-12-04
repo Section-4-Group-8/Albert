@@ -21,6 +21,7 @@ const permissions = Object.freeze({
   'crm.delete': ['admin'],
   'crm.export': ['admin'],
   'crm.ai': ['admin'],
+  'newsletter.manage': ['admin', 'editor'],
   'records.manage': ['admin', 'editor'],
   'records.read': ['admin', 'editor', 'viewer'],
   'content.read': ['admin', 'editor', 'viewer'],

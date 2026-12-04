@@ -1,6 +1,7 @@
 const rules = require('./rules');
 const { findOrCreateContact } = require('../site-data');
 const { recordAudit } = require('../audit-log');
+const { subscribe } = require('../newsletter-subscriptions');
 
 async function selectOwner(client, owner) {
   if (owner == null || owner === '') return null;
@@ -57,6 +58,7 @@ async function create(pool, data, ownerId, actor) {
         data.message, data.newsletter, '/admin/crm']
     );
     const inquiryId = rows[0].inquiry_id;
+    if (data.newsletter) await subscribe(client, data.email);
     await saveSelections(client, inquiryId, data);
     const defaultOwner = chosenOwner || await selectExistingOwner(client, recordId);
     await queueOwner(client, inquiryId, defaultOwner);

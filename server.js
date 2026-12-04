@@ -18,6 +18,8 @@ const { registerCmsRoutes } = require('./cms-pages');
 const { registerAiTriage } = require('./ai-triage-pages');
 const { registerAiReplyRoutes } = require('./ai-reply-pages');
 const { registerFieldApp } = require('./field-app');
+const { registerNewsletterRoutes } = require('./newsletter-pages');
+const { startNewsletterMail } = require('./newsletter-mail');
 const { parseContact } = require('./contact-content');
 
 const envFile = path.join(__dirname, '.env');
@@ -34,8 +36,12 @@ if (process.env.SRCA_TRUST_PROXY_HOPS) {
 }
 // Admin visit creation sets its own form size limit because the form can include photos.
 const parseForm = express.urlencoded({ extended: false, limit: '48kb' });
+const parseNewsletterForm = express.urlencoded({ extended: false, limit: '160kb', parameterLimit: 100 });
 app.use((req, res, next) => {
   if (req.method === 'POST' && /^\/admin\/visits\/?$/i.test(req.path)) return next();
+  if (req.method === 'POST' && /^\/admin\/newsletter\/(?:generate|[a-f0-9-]{36}\/save)\/?$/i.test(req.path)) {
+    return parseNewsletterForm(req, res, next);
+  }
   return parseForm(req, res, next);
 });
 
@@ -170,7 +176,12 @@ async function renderEditorial(slug, preview) {
   const source = editorialSources[slug];
   if (!source) throw httpError(404, 'Page not found.');
   const body = await editorialPage(slug, source.template, { ...source, preview });
-  return source.standalone ? body : renderPage(slug, source.title, source.description, source.css ? styles(source.css) : '', body);
+  if (source.standalone) return body;
+  if (slug === 'home') {
+    return renderPage(slug, source.title, source.description, styles('newsletter') + script('newsletter'),
+      body.replace('<!--newsletter-signup-->', () => readView('newsletter-signup')));
+  }
+  return renderPage(slug, source.title, source.description, source.css ? styles(source.css) : '', body);
 }
 
 async function renderCmsPage(page, preview) {
@@ -260,6 +271,7 @@ registerCmsRoutes(app, layout, renderCmsPage);
 registerAiTriage(app, layout);
 registerAiReplyRoutes(app, layout);
 registerUniversityRoutes(app, { readView, renderPage, layout });
+registerNewsletterRoutes(app, { readView, renderPage, layout });
 
 // Register the 404 and error handlers after every route so they can catch unmatched requests and
 // route failures.
@@ -282,6 +294,7 @@ app.use((error, req, res, next) => {
 if (require.main === module) {
   startRateLimitCleanup(getPool);
   startMail(getPool, process.env);
+  startNewsletterMail();
   app.listen(port, () => console.log(`SRCA server listening on port ${port}`));
 }
 module.exports = app;

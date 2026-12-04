@@ -2,6 +2,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const { getPool } = require('./db');
 const crm = require('./crm/inquiries');
 const { rateLimit } = require('./crm/rules');
+const { subscribe } = require('./newsletter-subscriptions');
 const { escapeHtml, findOrCreateContact, httpError, input, recordId, transaction } = require('./site-data');
 
 const universityInquiryPath = '/university-projects/apply';
@@ -88,11 +89,11 @@ function universityReceipt(details) {
   ].join('\n');
 }
 
-function checkPublicFormOrigin(req) {
+function checkPublicFormOrigin(req, form = 'inquiry') {
   const origin = req.get('Origin');
-  const expected = process.env.SRCA_SITE_ORIGIN || req.protocol + '://' + req.get('Host');
+  const expected = process.env.SRCA_SITE_ORIGIN?.replace(/\/$/, '') || req.protocol + '://' + req.get('Host');
   if (req.get('Sec-Fetch-Site') === 'cross-site' || (origin && origin !== expected)) {
-    throw httpError(403, 'Submit the inquiry from the SRCA website.');
+    throw httpError(403, `Submit the ${form} from the SRCA website.`);
   }
 }
 
@@ -128,11 +129,12 @@ async function saveInquiry(body, ip, { universityProject = false } = {}) {
   const giving = type === 'donor' ? input(body.giving, 'giving range', 80, false) : null;
 
   const sourcePath = universityProject ? universityInquiryPath : '/get-involved';
+  const newsletter = !universityProject && body.newsletter === 'yes';
   // Hash only canonical, validated fields. Do not log the fingerprint or payload.
   const requestHash = createHash('sha256').update(JSON.stringify({
     sourcePath, name, email: email.toLowerCase(), phone, organization, program,
     opportunityId, message: message.replace(/\r\n?/g, '\n'), country, type, pillars: [...pillars].sort(),
-    support: [...support].sort(), giving,
+    support: [...support].sort(), giving, ...(newsletter ? { newsletter } : {}),
   })).digest('hex');
   await transaction(async client => {
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 1))', [submission]);
@@ -199,9 +201,10 @@ async function saveInquiry(body, ip, { universityProject = false } = {}) {
       `, [contactId, crmId, country, organization, program, message, universityInquiryPath, submission, project?.opportunity_id ?? null])
       : await client.query(`
         INSERT INTO inquiry (contact_id, crm_record_id, inquiry_type, country_code, giving_range_code,
-            university_name, message, contact_consent_at, source_path, submission_key)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, now(), '/get-involved', $8) RETURNING inquiry_id
-      `, [contactId, crmId, type, country, giving, type === 'university' ? organization : null, message, submission]);
+            university_name, message, contact_consent_at, source_path, submission_key, newsletter_opt_in)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, now(), '/get-involved', $8, $9) RETURNING inquiry_id
+      `, [contactId, crmId, type, country, giving, type === 'university' ? organization : null, message, submission, newsletter]);
+    if (newsletter) await subscribe(client, email);
     await client.query('INSERT INTO inquiry_pillar SELECT $1, unnest($2::text[])', [inquiryId, pillars]);
     await client.query('INSERT INTO inquiry_support SELECT $1, unnest($2::text[])', [inquiryId, support]);
     await client.query('INSERT INTO public.inquiry_submission(submission_key,request_hash,inquiry_id) VALUES($1,$2,$3)', [submission,requestHash,inquiryId]);
