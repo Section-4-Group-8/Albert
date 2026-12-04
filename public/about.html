@@ -226,6 +226,13 @@ figcaption { margin-top: 8px; font-size: .875rem; }
 }
 
 .about-masthead { background: var(--sand); }
+.program-snapshot { background: #f8f6f0; }
+.snapshot-intro { max-width: 62ch; margin-top: 12px; }
+.snapshot-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 28px 0 0; }
+.snapshot-grid > div { padding: 20px; border-inline-start: 3px solid var(--green); border-radius: var(--radius); background: var(--white); }
+.snapshot-grid dd { margin: 0; color: var(--ocean); font: 700 2rem/1.2 var(--font-heading); }
+.snapshot-grid dt { margin-top: 8px; }
+.snapshot-source { margin-top: 20px; color: #465b68; font-size: .875rem; }
 .breadcrumb { display: flex; align-items: center; gap: 12px; min-height: 52px; }
 .breadcrumb a { display: inline-flex; align-items: center; min-height: 44px; }
 .breadcrumb [aria-current] { font-weight: 700; }
@@ -275,6 +282,9 @@ figcaption { margin-top: 8px; font-size: .875rem; }
 
 @media (max-width: 760px) {
   .about-intro, .history-layout, .organization-layout, .partner-list { grid-template-columns: 1fr; gap: 24px; }
+  .snapshot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .snapshot-grid > div { padding: 16px; }
+  .snapshot-grid dd { font-size: 1.625rem; }
   .about-intro { padding-block: 16px 32px; }
   .about-deck { font-size: 1rem; }
   .about-facts { padding: 16px; }
@@ -336,6 +346,23 @@ figcaption { margin-top: 8px; font-size: .875rem; }
       </div>
     </div>
 
+    <section class="program-snapshot section-spacing" aria-labelledby="program-snapshot-title">
+      <div class="container">
+        <p class="eyebrow">Reported November 2026</p>
+        <h2 id="program-snapshot-title">A snapshot of SRCA’s work</h2>
+        <p class="snapshot-intro">These figures come from SRCA’s November 2026 presentation and describe program reach reported at that time.</p>
+        <dl class="snapshot-grid">
+          <div><dd>977</dd><dt>children and youth kept in school through school-fee support</dt></div>
+          <div><dd>105</dd><dt>water, sanitation, and hygiene stations built</dt></div>
+          <div><dd>450+</dd><dt>people served by those WASH stations</dt></div>
+          <div><dd>110</dd><dt>local employees reported; the presentation said all were Church members</dt></div>
+          <div><dd>65</dd><dt>widows and single mothers receiving food support</dt></div>
+          <div><dd>600+</dd><dt>microloans provided to help people start small businesses</dt></div>
+        </dl>
+        <p class="snapshot-source">Source: Solomon Rise &amp; Care – BYU IS Students presentation, November 2026. Figures are a dated report, not live database totals.</p>
+      </div>
+    </section>
+
     <!-- Sources: INTEX Kickoff Fall 2026, slide 8, and Solomon Rise & Care - BYU IS Students, pages 3–6. -->
     <section class="about-history section-spacing" id="history" aria-labelledby="history-title">
       <div class="container history-layout">
@@ -344,10 +371,14 @@ figcaption { margin-top: 8px; font-size: .875rem; }
           <!--cms:history--><p>Corey and Janis Lindley founded SRCA in 2025 with support from Solomon Islanders. During an 18-month mission for The Church of Jesus Christ of Latter-day Saints, they saw families facing barriers to education, safe water, and housing. They continue to support the association’s work.</p>
           <p>Local Church leaders and Relief Society members help identify families who need support. SRCA primarily serves members of The Church of Jesus Christ of Latter-day Saints, and extends support to others in the community when local Church leaders direct.</p><!--/cms-->
         </div>
-        <!--cms:office-photo--><figure class="about-photo">
-          <img src="/assets/srca-honiara-team.webp" width="960" height="650" loading="lazy" decoding="async" alt="The SRCA office team gathered for a group photo.">
-          <figcaption>The SRCA office team in Honiara</figcaption>
-        </figure><!--/cms-->
+        <!--cms:office-photo--><figure class="about-photo"><!--database-photos:office-photo--></figure><!--/cms-->
+      </div>
+    </section>
+
+    <section class="section-spacing" aria-labelledby="about-gallery-title">
+      <div class="container">
+        <h2 id="about-gallery-title">People and communities</h2>
+        <!--database-photos:about-gallery-->
       </div>
     </section>
 
