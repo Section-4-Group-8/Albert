@@ -1,0 +1,11 @@
+/.gitignore export-ignore
+/.gitattributes export-ignore
+/.DS_Store export-ignore
+/.env* export-ignore
+/node_modules export-ignore
+/test export-ignore
+/docs export-ignore
+/evaluation export-ignore
+/SRCA-brand-assets export-ignore
+/SRCA-style-guide.pdf export-ignore
+/*.md export-ignore

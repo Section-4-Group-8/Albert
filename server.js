@@ -46,6 +46,16 @@ for (const [name, route] of Object.entries(canonicalPages)) {
   app.get('/' + name + '.html', (_req, res) => res.redirect(route));
 }
 app.use(express.static(publicDirectory));
+app.get('/assets/:name', (req, res, next) => {
+  const { name } = req.params;
+  if (!/^[^/\\]+\.png$/i.test(name)) return next();
+
+  const root = path.join(publicDirectory, 'assets', 'photos');
+  res.sendFile(name.replace(/\.png$/i, '.jpg'), { root }, error => {
+    if (error?.status === 404) return next();
+    if (error) next(error);
+  });
+});
 
 function readView(name) {
   return readFileSync(path.join(__dirname, 'views', name + '.html'), 'utf8');

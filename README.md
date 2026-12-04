@@ -3,6 +3,17 @@
 Express site for Solomon Rise & Care Association. Run `npm start` and open
 `http://localhost:8080`. RDS is accessed only by Express.
 
+## Deployment ZIP
+
+From the repository root, run `git archive --format=zip -o ../srca-deploy.zip HEAD`
+after committing the release. The ZIP includes the Elastic Beanstalk configuration
+directories and the npm manifests. Elastic Beanstalk installs dependencies on deploy.
+
+For new site photos, use web-sized WebP or JPEG files and archive full-resolution originals
+outside the deployment bundle. The full-resolution PNGs that previously shipped in
+`public/assets` are preserved in Git history. Their existing `/assets/*.png` URLs
+serve the JPEG copies in `public/assets/photos`; field app icons are still PNGs.
+
 ## Database setup
 
 Run the SQL as the database owner. For a new database, apply `database/schema.sql`
