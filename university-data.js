@@ -13,8 +13,12 @@ async function opportunities() {
 
 async function fundedProjects() {
   const { rows } = await getPool().query(`
-    SELECT title, opportunity_title, university_name, milestone_number
-    FROM public_funded_university_project ORDER BY last_release DESC, application_id DESC
+    SELECT funded.title, funded.opportunity_title, funded.university_name, funded.milestone_number,
+           o.opportunity_id
+    FROM public_funded_university_project funded
+    JOIN public.application a USING (application_id)
+    JOIN public.opportunity o USING (opportunity_id)
+    ORDER BY funded.last_release DESC, funded.application_id DESC
   `);
   return rows;
 }
