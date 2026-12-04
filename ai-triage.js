@@ -29,9 +29,7 @@ function screenedSummary(body) {
   return text;
 }
 function config(env = process.env) {
-  const budget = Number(env.SRCA_AI_BUDGET_USD || 0);
-  return { enabled: env.SRCA_AI_ENABLED === 'true' && Boolean(env.GEMINI_API_KEY)
-    && Number.isFinite(budget) && budget > 0 && budget <= 1, budget, key: env.GEMINI_API_KEY };
+  return { enabled: env.SRCA_AI_ENABLED === 'true' && Boolean(env.GEMINI_API_KEY), key: env.GEMINI_API_KEY };
 }
 async function classify(summary, owners, opts = {}) {
   const settings = config(opts.env);
@@ -96,14 +94,10 @@ async function read(id) {
   return { inquiry, owners: await owners(), staff, runs: runs.map(r => ({...r, stale:r.source_hash !== fingerprint(inquiry)})), enabled: config().enabled };
 }
 async function reserveAttempt(id, actor, env) {
-  // Reserve a conservative maximum per call, including failed calls. Atomic and
-  // durable across instances/restarts. No automatic retry or refunds.
+  // Retain the shared call-site name and attempt history, but no longer enforce
+  // the former hourly quota or cumulative dollar reservation. Ongoing provider
+  // charges were approved; provider quotas and the AI feature switch still apply.
   await transaction(async client => {
-    await client.query("SELECT pg_advisory_xact_lock(hashtext('srca-ai-budget-v1'))");
-    const { rows: [usage] } = await client.query(`SELECT count(*)::int AS total,
-      count(*) FILTER (WHERE actor_id=$1 AND created_at>now()-interval '1 hour')::int AS recent FROM public.ai_triage_attempt`, [actor]);
-    const budget = config(env).budget;
-    if ((usage.total + 1) * 0.01 > budget || usage.recent >= 5) throw httpError(429, 'AI request limit reached. Continue using manual CRM classification.');
     await client.query('INSERT INTO public.ai_triage_attempt(inquiry_id,actor_id) VALUES($1,$2)', [id, actor]);
   });
 }
@@ -199,3 +193,4 @@ async function review(id, draftId, body, actor, applyExisting = false) {
 }
 const applyReviewed = (id,draftId,body,actor) => review(id,draftId,body,actor,true);
 module.exports = { MODEL, values, validate, screenedSummary, config, classify, owners, source, fingerprint, read, generate, review, applyReviewed, reserveAttempt };
+
