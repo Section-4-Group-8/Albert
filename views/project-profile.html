@@ -1,0 +1,18 @@
+<main id="main-content" class="business-page" tabindex="-1">
+  <section class="profiles-hero" aria-labelledby="project-title">
+    <div class="container">
+      <nav class="profiles-breadcrumb" aria-label="Breadcrumb">
+        <a href="/">Home</a><span aria-hidden="true">/</span>
+        <a href="/businesses">Businesses and projects</a><span aria-hidden="true">/</span>
+        <span aria-current="page">{{name}}</span>
+      </nav>
+      <h1 id="project-title">{{name}}</h1>
+      <div class="business-intro">{{description}}</div>
+    </div>
+  </section>
+
+  <div class="container profiles-section profile-layout">
+    {{gallery}}
+    <div class="profile-detail-stack">{{details}}</div>
+  </div>
+</main>

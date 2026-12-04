@@ -165,7 +165,10 @@ function showLocation(location, center = false) {
   byId('location-place').textContent = location.place;
   byId('location-description').textContent = location.description?.trim() || 'No description available.';
   profile.hidden = !location.profileUrl;
-  if (location.profileUrl) profile.href = location.profileUrl;
+  if (location.profileUrl) {
+    profile.href = location.profileUrl;
+    profile.textContent = location.type === 'project' ? 'View project profile' : 'View business profile';
+  }
 
   const { peopleServed, employees } = location.stats;
   for (const [id, value] of [['location-people-served', peopleServed], ['location-employees', employees]]) {

@@ -6,7 +6,7 @@ const { getPool } = require('./db');
 const { startMail } = require('./crm/mail');
 const { startRateLimitCleanup } = require('./crm/rules');
 const getImpactLocations = require('./impact-locations');
-const { businesses, cards, projectCards, renderProfile } = require('./business-profiles');
+const { businesses, cards, projectCards, projectProfile, renderProfile, renderProjectProfile } = require('./business-profiles');
 const { readUpload } = require('./crm/businesses');
 const { renderInquiry, submitPublicInquiry } = require('./inquiries');
 const { applySections, documents, escapeHtml, fieldResults, httpError, pillarInitiatives, publishedSections, recordId, sectionMarkup } = require('./site-data');
@@ -77,7 +77,7 @@ function renderPage(page, title, description, head = '', main = readView(page)) 
       .replace('<a href="/work">', page === 'work' ? '<a href="/work" aria-current="page">' : '<a href="/work">')
       .replace('{{impact-current}}', page === 'impact' ? ' aria-current="page"' : '')
       .replace('{{businesses-current}}', page === 'businesses' ? ' aria-current="page"'
-        : page === 'business-profile' ? ' aria-current="location"' : '')
+        : ['business-profile', 'project-profile'].includes(page) ? ' aria-current="location"' : '')
       .replace('{{get-involved-current}}', page === 'get-involved' ? ' aria-current="page"' : '')
       .replace('{{university-projects-current}}', page === 'university-projects' ? ' aria-current="page"' : '')
       .replace('{{accountability-current}}', page === 'accountability' ? ' aria-current="page"' : ''),
@@ -220,6 +220,14 @@ app.get('/businesses/:id', async (req, res) => {
   const body = await renderProfile(readView('business-profile'), profile);
   res.send(renderPage('business-profile', `${escapeHtml(profile.name)} | SRCA`,
     escapeHtml(profile.description), styles('businesses'), body));
+});
+
+app.get('/projects/:id', async (req, res) => {
+  const project = await projectProfile(recordId(req.params.id));
+  if (!project) throw httpError(404, 'Project profile not found.');
+  const body = renderProjectProfile(readView('project-profile'), project);
+  res.send(renderPage('project-profile', `${escapeHtml(project.name)} | SRCA`,
+    escapeHtml(project.description), styles('businesses'), body));
 });
 
 app.get('/get-involved', async (_req, res) => {

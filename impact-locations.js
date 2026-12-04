@@ -1,7 +1,7 @@
 const { getPool } = require('./db');
 const { mediaUrl } = require('./site-data');
 
-module.exports = async function getImpactLocations() {
+module.exports = async function getImpactLocations(type = null, initiativeId = null) {
   const { rows } = await getPool().query(`
     WITH recorded_locations AS (
       SELECT m.id::text, f.initiative_id, m.type, m.name, m.place, m.latitude, m.longitude, m.description,
@@ -22,6 +22,8 @@ module.exports = async function getImpactLocations() {
       WHERE NOT EXISTS (SELECT 1 FROM recorded_locations l WHERE l.initiative_id = b.initiative_id)
     ), locations AS (
       SELECT DISTINCT ON (initiative_id, place, latitude, longitude) * FROM map_locations
+      WHERE ($1::text IS NULL OR type = $1)
+        AND ($2::bigint IS NULL OR initiative_id = $2)
       ORDER BY initiative_id, place, latitude, longitude, source, (photo_storage_key IS NULL), id
     ), mapped AS (
       SELECT DISTINCT initiative_id, type FROM locations
@@ -72,7 +74,7 @@ module.exports = async function getImpactLocations() {
         ORDER BY source, position, storage_key) AS photos
       FROM distinct_photos GROUP BY initiative_id
     )
-    SELECT l.id, l.type, l.name, l.place, l.latitude, l.longitude, b.initiative_id AS business_id,
+    SELECT l.id, l.initiative_id, l.type, l.name, l.place, l.latitude, l.longitude, b.initiative_id AS business_id,
            COALESCE(profile.content, b.description, l.description, l.name) AS description,
            l.photo_storage_key, g.photos, s.people_served, e.employees
     FROM locations l
@@ -82,10 +84,10 @@ module.exports = async function getImpactLocations() {
     LEFT JOIN service_totals s ON s.initiative_id = l.initiative_id
     LEFT JOIN latest_employment e ON e.initiative_id = l.initiative_id
     ORDER BY l.name, l.place, l.id
-  `);
+  `, [type, initiativeId]);
   return {
     demo: false,
-    locations: rows.map(({ photos, photo_storage_key, latitude, longitude, business_id, people_served, employees, ...location }) => {
+    locations: rows.map(({ initiative_id, photos, photo_storage_key, latitude, longitude, business_id, people_served, employees, ...location }) => {
       const gallery = [];
       const urls = new Set();
       for (const { key, alt } of photos || []) {
@@ -98,8 +100,10 @@ module.exports = async function getImpactLocations() {
       }
       return {
         ...location, latitude: latitude == null ? null : Number(latitude), longitude: longitude == null ? null : Number(longitude),
+        initiativeId: initiative_id,
         stats: { peopleServed: people_served, employees },
         ...(business_id ? { profileUrl: `/businesses/${business_id}` } : {}),
+        ...(location.type === 'project' ? { profileUrl: `/projects/${initiative_id}` } : {}),
         photos: gallery,
         ...(gallery.length ? { photo: gallery[0] } : {}),
       };

@@ -1,4 +1,5 @@
 const { getPool } = require('./db');
+const getImpactLocations = require('./impact-locations');
 const { displayDate, escapeHtml, impactStat, mediaUrl, paragraphs, photos, publishedSections, sectionMarkup } = require('./site-data');
 
 async function businesses(id = null) {
@@ -42,29 +43,54 @@ async function cards() {
 }
 
 async function projectCards() {
-  const { rows } = await getPool().query(`
-    SELECT project.initiative_id, project.name, project.place, project.description, photo.storage_key
-    FROM public_crm_project_location project
-    LEFT JOIN LATERAL (
-      SELECT storage_key
-      FROM public_project_photo
-      WHERE initiative_id = project.initiative_id
-      ORDER BY position, storage_key
-      LIMIT 1
-    ) photo ON true
-    ORDER BY project.name, project.initiative_id
-  `);
-  return rows.map(project => {
-    const image = mediaUrl(project.storage_key);
-    return `<li><article class="profile-card profile-project-card">
+  const { locations } = await getImpactLocations('project');
+  const projects = new Map();
+  for (const location of locations) {
+    const { initiativeId } = location;
+    if (!projects.has(initiativeId) || isCrmProjectLocation(location)) projects.set(initiativeId, location);
+  }
+  return Array.from(projects.values(), project => {
+    const image = project.photo;
+    return `<li><a class="profile-card profile-project-card" href="${escapeHtml(project.profileUrl)}">
       <div class="profile-card-heading"><h3>${escapeHtml(project.name)}</h3></div>
-      ${image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy">` : ''}
+      ${image ? `<img src="${escapeHtml(image.url)}" alt="${escapeHtml(image.alt)}" loading="lazy">` : ''}
       <div class="profile-card-copy">
         ${project.place ? `<p class="profile-project-place">${escapeHtml(project.place)}</p>` : ''}
         ${paragraphs(project.description)}
+        <span class="profile-card-link" aria-hidden="true">View profile</span>
       </div>
-    </article></li>`;
+    </a></li>`;
   }).join('');
+}
+
+function isCrmProjectLocation(location) {
+  return location.id === `project-${location.initiativeId}`;
+}
+
+async function projectProfile(id) {
+  const { locations } = await getImpactLocations('project', id);
+  const primary = locations.find(isCrmProjectLocation) ?? locations[0];
+  if (!primary) return null;
+  return { ...primary, places: [...new Set(locations.map(location => location.place).filter(Boolean))] };
+}
+
+function renderProjectProfile(template, project) {
+  const gallery = project.photos.map(({ url, alt }) =>
+    `<figure><img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy"></figure>`).join('');
+  const stats = [];
+  if (project.stats.peopleServed != null) stats.push(impactStat('People served', project.stats.peopleServed, 'Across approved field reports.'));
+  if (project.stats.employees != null) stats.push(impactStat('People employed', project.stats.employees, 'Latest published headcount.'));
+  const values = {
+    name: escapeHtml(project.name),
+    description: paragraphs(project.description),
+    gallery: gallery ? `<div class="profile-photo" aria-label="Project photos">${gallery}</div>` : '',
+    details: [
+      project.places.length ? `<section class="profile-detail"><h2>Locations</h2>
+        <ul>${project.places.map(place => `<li>${escapeHtml(place)}</li>`).join('')}</ul></section>` : '',
+      stats.length ? `<section class="profile-detail"><h2>Impact stats</h2><dl class="impact-stats">${stats.join('')}</dl></section>` : '',
+    ].join(''),
+  };
+  return template.replace(/{{(\w+)}}/g, (_, key) => values[key]);
 }
 
 async function renderProfile(template, profile, preview) {
@@ -96,4 +122,4 @@ async function renderProfile(template, profile, preview) {
   return template.replace(/{{(\w+)}}/g, (_, key) => values[key] ?? '');
 }
 
-module.exports = { businesses, cards, projectCards, renderProfile };
+module.exports = { businesses, cards, projectCards, projectProfile, renderProfile, renderProjectProfile };
