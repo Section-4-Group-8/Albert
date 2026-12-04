@@ -20,6 +20,8 @@
 .profiles-breadcrumb [aria-current] { font-weight: 700; }
 .business-intro { max-width: 56ch; margin-top: 16px; }
 .profiles-section { padding-block: 40px 48px; }
+.profile-group + .profile-group { margin-top: 48px; }
+.profile-group > h2 { margin-bottom: 20px; }
 
 .profiles-grid {
   display: grid;
@@ -59,6 +61,9 @@
 
 .profile-card-heading { padding: 16px 24px; border-top: 3px solid var(--green); }
 .profile-card h2 { font-size: 1.375rem; }
+.profile-card h3 { font-size: 1.375rem; }
+.profile-project-card .profile-card-heading { border-top-color: var(--ocean); }
+.profile-project-place { font-weight: 700; }
 .profile-card-link { margin-top: auto; padding-top: 8px; color: var(--ocean); font-weight: 700; text-decoration: underline; text-underline-offset: .2em; }
 .profile-card:hover { border-color: var(--ocean); }
 .profile-card:hover .profile-card-link { text-decoration-thickness: 2px; }

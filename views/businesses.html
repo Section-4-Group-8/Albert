@@ -2,14 +2,21 @@
   <section class="profiles-hero" aria-labelledby="profiles-title">
     <div class="container">
       <nav class="profiles-breadcrumb" aria-label="Breadcrumb">
-        <a href="/">Home</a><span aria-hidden="true">/</span><span aria-current="page">Businesses</span>
+        <a href="/">Home</a><span aria-hidden="true">/</span><span aria-current="page">Businesses and projects</span>
       </nav>
-      <h1 id="profiles-title">Our businesses</h1>
-      <p class="business-intro">Explore SRCA businesses, the jobs they support, and their progress toward becoming self-sustaining.</p>
+      <h1 id="profiles-title">Businesses and projects</h1>
+      <p class="business-intro">Explore SRCA businesses and projects across the Solomon Islands.</p>
     </div>
   </section>
 
   <div class="container profiles-section">
-    {{profileCards}}
+    <section class="profile-group" aria-labelledby="businesses-heading">
+      <h2 id="businesses-heading">Businesses</h2>
+      {{businessCards}}
+    </section>
+    <section class="profile-group" aria-labelledby="projects-heading">
+      <h2 id="projects-heading">Projects</h2>
+      {{projectCards}}
+    </section>
   </div>
 </main>

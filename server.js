@@ -6,7 +6,7 @@ const { getPool } = require('./db');
 const { startMail } = require('./crm/mail');
 const { startRateLimitCleanup } = require('./crm/rules');
 const getImpactLocations = require('./impact-locations');
-const { businesses, cards, renderProfile } = require('./business-profiles');
+const { businesses, cards, projectCards, renderProfile } = require('./business-profiles');
 const { readUpload } = require('./crm/businesses');
 const { renderInquiry, submitPublicInquiry } = require('./inquiries');
 const { applySections, documents, escapeHtml, fieldResults, httpError, publishedSections, recordId, sectionMarkup } = require('./site-data');
@@ -201,12 +201,16 @@ app.get('/media/business-photos/:id', async (req, res) => {
 app.get('/accountability', async (_req, res) => res.send(await renderEditorial('accountability')));
 
 app.get('/businesses', async (_req, res) => {
-  const rendered = await cards();
-  const body = readView('businesses').replace('{{profileCards}}', () => rendered
-    ? `<ul class="profiles-grid" aria-label="Business profiles">${rendered}</ul>`
-    : '<p>No business profiles have been published yet.</p>');
-  res.send(renderPage('businesses', 'Our businesses | Solomon Rise &amp; Care Association',
-    'Explore SRCA businesses and their sustainability progress.', styles('businesses'), body));
+  const [businessesHtml, projectsHtml] = await Promise.all([cards(), projectCards()]);
+  const body = readView('businesses')
+    .replace('{{businessCards}}', () => businessesHtml
+      ? `<ul class="profiles-grid" aria-label="Businesses">${businessesHtml}</ul>`
+      : '<p>No businesses have been published yet.</p>')
+    .replace('{{projectCards}}', () => projectsHtml
+      ? `<ul class="profiles-grid" aria-label="Projects">${projectsHtml}</ul>`
+      : '<p>No projects have been published yet.</p>');
+  res.send(renderPage('businesses', 'Businesses and projects | Solomon Rise &amp; Care Association',
+    'Explore SRCA businesses and published projects across the Solomon Islands.', styles('businesses'), body));
 });
 app.get('/businesses/:id', async (req, res) => {
   const [profile] = await businesses(recordId(req.params.id));

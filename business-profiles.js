@@ -41,6 +41,32 @@ async function cards() {
   }).join('');
 }
 
+async function projectCards() {
+  const { rows } = await getPool().query(`
+    SELECT project.initiative_id, project.name, project.place, project.description, photo.storage_key
+    FROM public_crm_project_location project
+    LEFT JOIN LATERAL (
+      SELECT storage_key
+      FROM public_project_photo
+      WHERE initiative_id = project.initiative_id
+      ORDER BY position, storage_key
+      LIMIT 1
+    ) photo ON true
+    ORDER BY project.name, project.initiative_id
+  `);
+  return rows.map(project => {
+    const image = mediaUrl(project.storage_key);
+    return `<li><article class="profile-card profile-project-card">
+      <div class="profile-card-heading"><h3>${escapeHtml(project.name)}</h3></div>
+      ${image ? `<img src="${escapeHtml(image)}" alt="" loading="lazy">` : ''}
+      <div class="profile-card-copy">
+        ${project.place ? `<p class="profile-project-place">${escapeHtml(project.place)}</p>` : ''}
+        ${paragraphs(project.description)}
+      </div>
+    </article></li>`;
+  }).join('');
+}
+
 async function renderProfile(template, profile, preview) {
   const sections = preview?.sections ?? await publishedSections('business-' + profile.initiative_id);
   const team = sections.get('people');
@@ -70,4 +96,4 @@ async function renderProfile(template, profile, preview) {
   return template.replace(/{{(\w+)}}/g, (_, key) => values[key] ?? '');
 }
 
-module.exports = { businesses, cards, renderProfile };
+module.exports = { businesses, cards, projectCards, renderProfile };
