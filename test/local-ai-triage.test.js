@@ -77,11 +77,13 @@ test('local PostgreSQL AI triage: real migrations, restricted grants, approval a
    await assert.rejects(ai.generate('1',input,'1',{env,fetch:async(...a)=>{await setup.query("UPDATE inquiry SET message='Another fictional edit' WHERE inquiry_id=1");return fake(...a);}}),{status:409});
    assert.equal(await count('ai_draft'),before);
   });
-  await t.test('hourly quota blocks extra external calls and persists across pool reuse',async()=>{
-   let called=false;await assert.rejects(ai.generate('1',input,'1',{env,fetch:async()=>{called=true;return fake();}}),{status:429});assert.equal(called,false);
+  await t.test('classification continues past five attempts by the same staff member',async()=>{
+   let calls=0; const before=await count('ai_triage_attempt');
+   for(let i=0;i<6;i++) await ai.generate('1',input,'1',{env,fetch:async()=>{calls++;return fake();}});
+   assert.equal(calls,6);assert.equal(await count('ai_triage_attempt'),before+6);
   });
-  await t.test('total reservation limit is enforced independently of staff hourly limit',async()=>{
-   let called=false;await assert.rejects(ai.generate('1',input,'2',{env:{...env,SRCA_AI_BUDGET_USD:'0.05'},fetch:async()=>{called=true;return fake();}}),{status:429});assert.equal(called,false);
+  await t.test('historical attempts above a legacy budget do not block generation',async()=>{
+   let called=false;await ai.generate('1',input,'2',{env:{...env,SRCA_AI_BUDGET_USD:'0.01'},fetch:async()=>{called=true;return fake();}});assert.equal(called,true);
   });
   await t.test('AI failures leave no draft or review and still consume a bounded attempt',async()=>{
    const n=await count('ai_draft'); const a=await count('ai_triage_attempt');
@@ -106,7 +108,7 @@ test('local PostgreSQL AI triage: real migrations, restricted grants, approval a
    assert(!JSON.stringify(audit).includes('fake-local-key'));assert(!JSON.stringify(audit).includes(input.summary));
   });
   // Persist fictional provider results directly for application edge cases, without
-  // consuming or bypassing the generation quota being tested above.
+  // making unnecessary generation calls for the application edge cases below.
   const draftForCurrent=async()=>{
    const source=await ai.source('1');
    const draft=(await setup.query("INSERT INTO ai_draft(inquiry_id,draft_kind,model_identifier,body) VALUES(1,'triage','fictional fixture',$1) RETURNING draft_id",[result.reason])).rows[0].draft_id;
@@ -177,3 +179,4 @@ test('local PostgreSQL AI triage: real migrations, restricted grants, approval a
   if(madeDb)await admin.query('DROP DATABASE '+name+' WITH (FORCE)');if(madeRole)await admin.query('DROP ROLE '+role);await admin.end();
  }
 });
+
