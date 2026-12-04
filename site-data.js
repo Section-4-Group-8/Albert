@@ -225,11 +225,6 @@ async function pillarInitiatives(pillar) {
 }
 
 module.exports = {
-<<<<<<< Updated upstream
-  applySections, displayDate, documents, escapeHtml, fieldResults, findOrCreateContact, httpError, pillarInitiatives,
-  impactStat, input, mediaUrl, paragraphs, photos, publishedSections, recordId, sectionMarkup, transaction,
-=======
   applySections, databasePhotos, displayDate, documents, escapeHtml, fieldResults, findOrCreateContact, httpError,
-  input, mediaUrl, paragraphs, photos, publishedSections, recordId, sectionMarkup, transaction,
->>>>>>> Stashed changes
+  impactStat, input, mediaUrl, paragraphs, photos, pillarInitiatives, publishedSections, recordId, sectionMarkup, transaction,
 };

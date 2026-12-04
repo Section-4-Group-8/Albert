@@ -10,11 +10,7 @@ const getImpactLocations = require('./impact-locations');
 const { businesses, cards, projectCards, projectProfile, renderProfile, renderProjectProfile } = require('./business-profiles');
 const { readUpload } = require('./crm/businesses');
 const { renderInquiry, submitPublicInquiry } = require('./inquiries');
-<<<<<<< Updated upstream
-const { applySections, documents, escapeHtml, fieldResults, httpError, pillarInitiatives, publishedSections, recordId, sectionMarkup } = require('./site-data');
-=======
-const { applySections, databasePhotos, documents, escapeHtml, fieldResults, httpError, publishedSections, recordId, sectionMarkup } = require('./site-data');
->>>>>>> Stashed changes
+const { applySections, databasePhotos, documents, escapeHtml, fieldResults, httpError, pillarInitiatives, publishedSections, recordId, sectionMarkup } = require('./site-data');
 const { registerUniversityRoutes } = require('./university-pages');
 const { registerAdminRoutes, staffPage } = require('./admin-pages');
 const { logServerError, responseError } = require('./request-errors');
@@ -131,13 +127,9 @@ async function editorialPage(slug, html, { results = false, pillar = null, conta
     }
     const pillarNames = new Map(labels.rows.map(row => [row.pillar_code, row.label]));
     const withEditorial = applySections(html, sections, renderers, preview?.decorate);
-<<<<<<< Updated upstream
-    return withEditorial.replace('<!--field-results-->', () => resultContent)
-      .replace('<!--pillar-initiatives-->', () => initiativeContent)
-=======
     const withPhotos = await databasePhotos(withEditorial, slug);
     return withPhotos.replace('<!--field-results-->', () => resultContent)
->>>>>>> Stashed changes
+      .replace('<!--pillar-initiatives-->', () => initiativeContent)
       .replace(/<!--pillar:(\w+)-->(.*?)<!--\/pillar-->/g, (_, code, original) => (
         pillarNames.has(code) ? escapeHtml(pillarNames.get(code)) : original
       ));
