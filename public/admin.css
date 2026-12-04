@@ -17,7 +17,7 @@
 .staff-content { display: grid; gap: 24px; padding-block: 32px 48px; }
 
 .staff-tabs { border-bottom: 1px solid var(--sand); }
-.staff-desktop-nav { justify-content: center; padding-block: 8px; }
+.staff-tabs .staff-desktop-nav { margin-inline: auto; justify-content: center; padding-block: 8px; }
 .staff-desktop-nav a { padding: 0 12px; }
 .staff-header-account form { margin: 0; }
 .staff-menu { display: none; padding-block: 8px; }

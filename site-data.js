@@ -88,20 +88,30 @@ function photos(assets) {
 }
 
 async function databasePhotos(html, pageSlug) {
-  const slots = [...html.matchAll(/<!--database-photos:([\w-]+)-->/g)].map(match => match[1]);
+  const photoMarker = /<!--database-photos:([\w-]+)-->/g;
+  const slots = [...html.matchAll(photoMarker)].map(match => match[1]);
   if (!slots.length) return html;
-  const { rows } = await getPool().query(`SELECT placement.section_key, asset.photo_id, asset.photo_name, asset.alt_text, asset.caption
-    FROM site_photo_placement placement
-    JOIN site_photo_asset asset USING (photo_id)
-    WHERE placement.page_slug = $1 AND placement.section_key = ANY($2::text[])
-      AND asset.publication_consent_confirmed AND asset.consent_confirmed_on IS NOT NULL AND asset.withdrawn_at IS NULL
-    ORDER BY placement.section_key, placement.display_order, asset.photo_id`, [pageSlug, [...new Set(slots)]]);
+  let rows;
+  try {
+    ({ rows } = await getPool().query(`SELECT placement.section_key, asset.photo_id, asset.alt_text, asset.caption
+      FROM public.site_photo_placement placement
+      JOIN public.site_photo_asset asset USING (photo_id)
+      WHERE placement.page_slug = $1 AND placement.section_key = ANY($2::text[])
+        AND asset.publication_consent_confirmed AND asset.consent_confirmed_on IS NOT NULL AND asset.withdrawn_at IS NULL
+      ORDER BY placement.section_key, placement.display_order, asset.photo_id`, [pageSlug, [...new Set(slots)]]));
+  } catch (error) {
+    // Existing databases receive these optional photo tables and grants through the photo import.
+    // Keep the rendered page and its editing controls available before that import is applied.
+    if (error?.code !== '42P01' && error?.code !== '42501') throw error;
+    logServerError(error, 'Site photo placements unavailable:');
+    return html.replace(photoMarker, '');
+  }
   const grouped = new Map();
   for (const row of rows) {
     if (!grouped.has(row.section_key)) grouped.set(row.section_key, []);
     grouped.get(row.section_key).push(row);
   }
-  return html.replace(/<!--database-photos:([\w-]+)-->/g, (_, key) => {
+  return html.replace(photoMarker, (_, key) => {
     const assets = grouped.get(key) || [];
     const image = asset => `<img${key === 'hero-photo' ? ' class="hero-photo"' : ''} src="/media/site-photos/${escapeHtml(asset.photo_id)}" alt="${escapeHtml(asset.alt_text)}" loading="${key === 'hero-photo' || key.endsWith('-hero') ? 'eager' : 'lazy'}"${key === 'hero-photo' || key.endsWith('-hero') ? ' fetchpriority="high"' : ''} decoding="async">`;
     if (key === 'hero-photo' || key.endsWith('-hero') || key.endsWith('-photo')) {

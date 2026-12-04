@@ -53,6 +53,7 @@ $migrations = @(
   'ai-triage.sql',
   'ai-replies.sql',
   'newsletter.sql',
+  'site-photo-assets.sql',
   'seed.sql'
 )
 foreach ($migration in $migrations) {
@@ -74,6 +75,8 @@ GRANT srca_app_role TO srca_web;
 ### Existing database
 
 Check the applied migration history and confirm a backup. Skip `schema.sql` and apply only missing files from the list in order, as the database owner, before uploading code that depends on them. Elastic Beanstalk does not run these migrations. Record the database, commit, and filenames applied for each release.
+
+`site-photo-assets.sql` creates the website photo tables, grants read access to the app, and imports SRCA's approved page photos and placements. Apply it to existing environments that have yet to receive the photo import. The website and staff preview can render page content before this import, with the database-backed photos appearing once it is applied.
 
 ## Configure sign-in and email
 
