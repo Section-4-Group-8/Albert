@@ -50,11 +50,12 @@ These are model instructions, not a factual guarantee; human review is required.
 The subject/body are validated for structure, bounds, control characters and HTML.
 Provider contact details/links are rejected. Text is always HTML-escaped.
 
-Replies use the existing GEMINI_API_KEY, SRCA_AI_ENABLED and SRCA_AI_BUDGET_USD.
-No separate allowance is created. Both features reserve $0.01 per call in the
-existing durable ai_triage_attempt table and share its total limit and five
-attempts/hour/staff limit. Failed calls also retain the reservation. The allowance
-does not reset on restart and does not control teammates' unrelated Google usage.
+Replies use the existing GEMINI_API_KEY and SRCA_AI_ENABLED. Luke approved ongoing
+charges on December 4: the app's five-attempt hourly limit and cumulative spending
+cap are removed for classification, reply drafts and newsletters. The legacy
+SRCA_AI_BUDGET_USD setting is ignored. Attempts, including failures, remain in
+ai_triage_attempt for history. Provider quotas/billing still apply; disabling the
+AI feature flag stops new app AI requests.
 There are no automatic retries. Requests are limited to 20,000 encoded bytes,
 1,000 output tokens, minimal thinking and a 15-second timeout; redirects are refused.
 
@@ -107,3 +108,4 @@ response-tracking writes. Only those test databases and roles are removed.
 
 Local tests incur no Gemini usage. The existing classification evaluation of
 30 inquiries is separate; it is not an accuracy evaluation of generated replies.
+
