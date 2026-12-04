@@ -17,7 +17,10 @@
 .staff-content { display: grid; gap: 24px; padding-block: 32px 48px; }
 
 .staff-tabs { border-bottom: 1px solid var(--sand); }
-.staff-menu { padding-block: 8px; }
+.staff-desktop-nav { justify-content: center; padding-block: 8px; }
+.staff-desktop-nav a { padding: 0 12px; }
+.staff-header-account form { margin: 0; }
+.staff-menu { display: none; padding-block: 8px; }
 .staff-menu summary { display: inline-flex; min-height: 44px; align-items: center; padding: 8px 16px; border: 1px solid var(--ocean); border-radius: var(--radius); color: var(--ocean); font-weight: 700; cursor: pointer; list-style: none; }
 .staff-menu summary::-webkit-details-marker { display: none; }
 .staff-menu summary::after { content: '⌄'; margin-inline-start: 10px; }
@@ -134,6 +137,11 @@ th[aria-sort="descending"] .staff-sort-arrow::before { content: '↓'; }
 .cms-preview { overflow-wrap: anywhere; }
 .cms-preview img { max-width: 100%; max-height: 420px; object-fit: contain; }
 .staff-stack li form { margin-block: 8px 16px; }
+
+@media (max-width: 960px) {
+  .staff-desktop-nav, .staff-desktop-signout { display: none; }
+  .staff-menu { display: block; }
+}
 
 @media (max-width: 600px) {
   .staff-heading, .staff-actions { align-items: stretch; }

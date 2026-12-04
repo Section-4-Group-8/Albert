@@ -73,9 +73,11 @@ function staffPage(layout, req, title, body, tab, assets = '') {
     ...(can(staff, 'staff.manage') ? [[users, 'Users']] : []),
     ...(can(staff, 'audit.read') ? [[auditLog, 'Audit log']] : []),
   ] : [];
+  const navigationLinks = tabs.map(([url, label]) => `<li><a href="${url}"${url === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('');
   const navigation = tabs.length ? `<nav class="staff-tabs" aria-label="Staff navigation">
+    <ul class="container nav-list staff-desktop-nav">${navigationLinks}</ul>
     <details class="staff-menu container"><summary>Menu</summary>
-      <ul class="nav-list">${tabs.map(([url, label]) => `<li><a href="${url}"${url === tab ? ' aria-current="page"' : ''}>${label}</a></li>`).join('')}
+      <ul class="nav-list">${navigationLinks}
         <li class="staff-menu-signout"><form method="post" action="/admin/logout">${csrf(req)}<button class="button" type="submit">Sign out</button></form></li>
       </ul>
     </details>
@@ -85,6 +87,7 @@ function staffPage(layout, req, title, body, tab, assets = '') {
       <a class="brand" href="/" aria-label="SRCA main site"><img src="/assets/srca-full-color.svg" width="370" height="104" alt=""></a>
       <div class="staff-header-account">
         <p>Admin site</p>
+        ${staff ? `<form class="staff-desktop-signout" method="post" action="/admin/logout">${csrf(req)}<button class="button" type="submit">Sign out</button></form>` : ''}
       </div>
     </div></header>${navigation}`;
   const footer = '<footer class="site-footer staff-footer"><div class="container"><p>Solomon Rise &amp; Care Association · Staff portal</p><p><a href="/privacy" target="_blank" rel="noopener">Privacy policy</a></p></div></footer>';
