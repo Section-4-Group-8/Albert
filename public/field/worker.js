@@ -1,4 +1,4 @@
-const version = 'srca-field-shell-v13';
+const version = 'srca-field-shell-v14';
 importScripts('/field/storage.js?v=' + version);
 const assets = ['/field/shell.html','/field/workspace.css','/field/workspace.js','/field/storage.js',
   '/field/consent.js','/assets/icon-32.png','/assets/icon-192.png',

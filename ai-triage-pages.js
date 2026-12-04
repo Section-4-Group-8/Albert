@@ -99,7 +99,7 @@ function render(req, model, error) {
       <form method="post" action="${url}" class="staff-stack">${token(req)}<div class="staff-field"><label for="summary">Anonymized summary for Gemini</label>
       <textarea id="summary" name="summary" rows="5" minlength="15" maxlength="1600" required aria-describedby="summary-help">${h(req.body?.summary || '')}</textarea>
       <small id="summary-help">15–1600 characters. Remove names, contact details, beneficiary information and private stories. No photos or attachments are sent. Free-tier provider data may be used for model improvement.</small></div>
-      <p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a> explains how SRCA uses and protects this information.</p>
+      <p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy</a> explains how SRCA uses and protects this information.</p>
       <label class="staff-check"><input type="checkbox" name="privacy" value="yes" required> I reviewed the summary: it contains no personal or beneficiary details and is approved for Gemini.</label>
       ${model.enabled ? '<button class="button">Generate suggestion</button>':'<p role="status">AI is disabled. Continue manually in CRM.</p>'}</form></details>
     <details class="triage-card triage-workload"><summary>How are owners suggested?</summary><p>Gemini sees eligible staff IDs, admin/editor roles and counts of assigned CRM records whose status is not Closed. It considers role and workload; there is no fixed scoring formula or guarantee it picks the lightest workload.</p>

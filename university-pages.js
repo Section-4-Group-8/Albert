@@ -29,7 +29,7 @@ function hidden(name, value) {
 
 function form(action, csrf, body, button, extra = '') {
   return `<form class="project-form" method="post" action="${action}" ${extra}>
-    ${hidden('csrf', csrf)}${body}<p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy (opens in a new tab)</a> explains how SRCA uses and protects this information.</p><button class="button" type="submit">${button}</button>
+    ${hidden('csrf', csrf)}${body}<p class="privacy-notice"><a href="/privacy" target="_blank" rel="noopener">Privacy policy</a> explains how SRCA uses and protects this information.</p><button class="button" type="submit">${button}</button>
   </form>`;
 }
 

@@ -48,7 +48,9 @@
 .crm-pill[data-state="new"], .crm-pill[data-state="pending"] { background: #e8eff6; color: #15446a; }
 .crm-pill[data-state="closed"] { color: #465860; background: #edf0ef; }
 .crm-pill[data-state="rejected"], .crm-pill[data-state="overdue"] { color: #8b2b25; background: #fae9e6; }
-.crm-pill + .crm-pill { margin-top: .2rem; }
+.crm-status-stack { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
+.crm-record-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-block: 1rem; }
+.crm-record-actions .crm-secondary { max-width: 100%; text-align: center; }
 .crm-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 221px), 1fr)); gap: .9rem; }
 .crm-card { border: 1px solid #e4e4da; border-radius: 10px; overflow: hidden; background: #fff; }
 .crm-card img, .crm-image-placeholder { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; background: var(--sand); }
