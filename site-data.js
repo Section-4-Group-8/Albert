@@ -154,7 +154,34 @@ async function fieldResults(pillar = null) {
   </section>`;
 }
 
+async function pillarInitiatives(pillar) {
+  const { rows } = await getPool().query(`
+    SELECT i.name, i.initiative_kind, b.initiative_id AS business_id,
+      COALESCE(profile.content, b.description, p.description) AS description
+    FROM initiative i
+    LEFT JOIN public_business_profile b USING (initiative_id)
+    LEFT JOIN public_crm_project_location p USING (initiative_id)
+    LEFT JOIN public_section_version profile
+      ON profile.slug = 'business-' || b.initiative_id AND profile.section_key = 'profile'
+    WHERE i.crm_archived_at IS NULL AND EXISTS (
+      SELECT 1 FROM field_entry f
+      JOIN entry_revision_pillar rp ON rp.revision_id = f.public_revision_id
+      WHERE f.initiative_id = i.initiative_id AND f.field_archived_at IS NULL AND rp.pillar_code = $1
+    )
+    ORDER BY i.name, i.initiative_id
+  `, [pillar]);
+  const items = rows.map(({ name, initiative_kind, business_id, description }) => `<li>
+    <p class="pillar-initiative-type">${initiative_kind === 'business' ? 'Business' : 'Project'}</p>
+    <h3>${business_id ? `<a href="/businesses/${escapeHtml(business_id)}">${escapeHtml(name)}</a>` : escapeHtml(name)}</h3>
+    ${paragraphs(description)}
+  </li>`);
+  return `<section class="container section-spacing pillar-initiatives" aria-labelledby="pillar-initiatives-title">
+    <h2 id="pillar-initiatives-title">Businesses and projects</h2>
+    ${items.length ? `<ul role="list">${items.join('')}</ul>` : '<p>No initiatives have been published for this pillar yet.</p>'}
+  </section>`;
+}
+
 module.exports = {
-  applySections, displayDate, documents, escapeHtml, fieldResults, findOrCreateContact, httpError,
+  applySections, displayDate, documents, escapeHtml, fieldResults, findOrCreateContact, httpError, pillarInitiatives,
   input, mediaUrl, paragraphs, photos, publishedSections, recordId, sectionMarkup, transaction,
 };

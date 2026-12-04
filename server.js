@@ -9,7 +9,7 @@ const getImpactLocations = require('./impact-locations');
 const { businesses, cards, projectCards, renderProfile } = require('./business-profiles');
 const { readUpload } = require('./crm/businesses');
 const { renderInquiry, submitPublicInquiry } = require('./inquiries');
-const { applySections, documents, escapeHtml, fieldResults, httpError, publishedSections, recordId, sectionMarkup } = require('./site-data');
+const { applySections, documents, escapeHtml, fieldResults, httpError, pillarInitiatives, publishedSections, recordId, sectionMarkup } = require('./site-data');
 const { registerUniversityRoutes } = require('./university-pages');
 const { registerAdminRoutes, staffPage } = require('./admin-pages');
 const { logServerError, responseError } = require('./request-errors');
@@ -101,11 +101,12 @@ function contactInfo(content) {
 async function editorialPage(slug, html, { results = false, pillar = null, contact = false, preview } = {}) {
   try {
     const pillarLabels = slug === 'work' || slug === 'home' ? getPool().query('SELECT pillar_code, label FROM pillar') : { rows: [] };
-    const [sections, resultContent, labels, contactSections] = await Promise.all([
+    const [sections, resultContent, labels, contactSections, initiativeContent] = await Promise.all([
       preview ? new Map(preview.sections) : publishedSections(slug),
       results ? fieldResults(pillar) : '',
       pillarLabels,
       contact && slug !== 'contact' ? publishedSections('contact') : null,
+      pillar ? pillarInitiatives(pillar) : '',
     ]);
     const shared = (contactSections ?? sections).get('public-contact');
     const info = shared ? contactInfo(shared.content) : null;
@@ -134,6 +135,7 @@ async function editorialPage(slug, html, { results = false, pillar = null, conta
     const pillarNames = new Map(labels.rows.map(row => [row.pillar_code, row.label]));
     const withEditorial = applySections(html, sections, renderers, preview?.decorate);
     return withEditorial.replace('<!--field-results-->', () => resultContent)
+      .replace('<!--pillar-initiatives-->', () => initiativeContent)
       .replace(/<!--pillar:(\w+)-->(.*?)<!--\/pillar-->/g, (_, code, original) => (
         pillarNames.has(code) ? escapeHtml(pillarNames.get(code)) : original
       ));

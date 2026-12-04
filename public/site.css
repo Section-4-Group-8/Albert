@@ -52,6 +52,28 @@ button { font: inherit; }
 .container { width: min(100% - 2 * var(--gutter), 1200px); margin-inline: auto; }
 .section-spacing { padding-block: 64px; }
 
+.pillar-initiatives { border-top: 1px solid var(--sand); }
+.pillar-initiatives > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+.pillar-initiatives > p { margin-top: 12px; }
+.pillar-initiatives li {
+  padding: 20px;
+  border: 1px solid var(--sand);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.pillar-initiatives li > p { margin-top: 8px; }
+.pillar-initiatives li > .pillar-initiative-type {
+  margin: 0 0 4px;
+  color: var(--green);
+  font-weight: 700;
+}
+
 .skip-link {
   position: absolute;
   z-index: 2;
