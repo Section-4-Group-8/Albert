@@ -2,6 +2,8 @@ const { getPool } = require('./db');
 const getImpactLocations = require('./impact-locations');
 const { displayDate, escapeHtml, impactStat, mediaUrl, paragraphs, photos, publishedSections, sectionMarkup } = require('./site-data');
 
+// Public business profiles come from the published database view. Project cards and profiles draw
+// from public map locations.
 async function businesses(id = null) {
   const { rows } = await getPool().query(`
     SELECT initiative_id, name, description, started_on::text, sustainability_progress, employees, reporting_month::text

@@ -124,6 +124,7 @@
     return session.csrf;
   }
 
+  // Keep the saved visit queued until the server confirms receipt of that exact entry ID.
   async function syncRecord(item) {
     if (!navigator.onLine) return 'offline';
     item.state = 'syncing';

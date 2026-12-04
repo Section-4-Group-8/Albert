@@ -14,6 +14,7 @@ function startMail(getPool, env) {
   }
   let busy = false;
   const origin = (env.SRCA_SITE_ORIGIN || env.CRM_ORIGIN)?.replace(/\/$/, '');
+  // Lock one due message and skip rows already claimed by another app instance.
   async function takeNext() {
     return transaction(getPool(), async db => {
       const { rows } = await db.query(
@@ -27,6 +28,8 @@ function startMail(getPool, env) {
       );
       const item = rows[0];
       if (!item) return false;
+      // Recheck the assignment before sending because ownership can change while the message is
+      // queued.
       if (item.kind === 'owner_notification' && !item.owner_is_current) {
         await db.query('UPDATE public.crm_email_outbox SET cancelled_at=now() WHERE email_id=$1', [item.email_id]);
         return true;
@@ -69,6 +72,7 @@ function startMail(getPool, env) {
       return true;
     });
   }
+  // Process a small batch per poll and avoid overlapping polls within this process.
   async function processQueue() {
     if (busy) return;
     busy = true;

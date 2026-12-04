@@ -14,6 +14,7 @@ const head = [
 ].join('\n');
 const signInLink = `<a class="button field-app-primary" href="${fieldLoginUrl}">Sign in</a>`;
 
+// Serve the field workspace and its sync API. The client can open its cached shell while offline.
 function registerFieldApp(app, { readView, layout }) {
   const view = readView('field-app');
   const shell = layout.replace('<script src="/site.js" defer></script>', '');
@@ -85,6 +86,7 @@ function registerFieldApp(app, { readView, layout }) {
   app.get(fieldAppUrl + 'api/bootstrap', fieldAccess, canRecord, async (req, res) => {
     res.json(await offline.bootstrap(req.staff.staff_id, req.staff.role));
   });
+  // Stage photo chunks before the client submits the entry and its photo metadata.
   app.put(fieldAppUrl + 'api/photos/:id/:part', photoChunkDiagnostics, fieldPostOrigin, fieldAccess, canRecord, csrfHeader, raw,
     async (req, res) => {
       const startedAt = Date.now();

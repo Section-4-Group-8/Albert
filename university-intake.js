@@ -38,6 +38,8 @@ function applicationReceipt(fields, project, id) {
   ].join('\n');
 }
 
+// Handle applications from the public form and queue the applicant's receipt with the saved
+// application.
 async function submitPublicApplication(req) {
   checkPublicFormOrigin(req);
   const body = req.body ?? {};

@@ -107,6 +107,8 @@ async function reserveAttempt(id, actor, env) {
     await client.query('INSERT INTO public.ai_triage_attempt(inquiry_id,actor_id) VALUES($1,$2)', [id, actor]);
   });
 }
+// Send the screened staff summary for classification and use the inquiry fingerprint to detect
+// changes before saving.
 async function generate(id, body, actor, opts = {}) {
   const summary = screenedSummary(body);
   if (!config(opts.env).enabled) throw httpError(503, 'AI is not enabled. Continue classifying inquiries manually in CRM.');
@@ -162,6 +164,8 @@ async function applyClassification(client, id, draftId, selected, current, actor
     VALUES($1,'ai.triage.applied','ai_draft',$2,$3)`, [actor,draftId,application]);
   return application;
 }
+// Record the staff decision and apply accepted values in one transaction. The legacy apply path
+// handles drafts reviewed under the previous workflow.
 async function review(id, draftId, body, actor, applyExisting = false) {
   return transaction(async client => {
     const current = await source(id, client, true);

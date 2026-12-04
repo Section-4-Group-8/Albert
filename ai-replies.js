@@ -57,6 +57,8 @@ async function read(id) {
     "SELECT d.draft_id,d.model_identifier,d.created_at,c.result,c.source_hash,v.decision,v.approved_body,v.override_detail,v.reviewed_at FROM public.ai_draft d JOIN public.ai_reply_context c USING(draft_id) LEFT JOIN public.ai_draft_review v USING(draft_id) WHERE d.inquiry_id=$1 AND d.draft_kind='reply' ORDER BY d.draft_id DESC LIMIT 10",[id])).rows;
   return {...current,enabled:ai.config().enabled,runs:runs.map(run=>({...run,stale:run.source_hash!==fingerprint(current)}))};
 }
+// Generate from the screened staff summary. Keep a fingerprint of the inquiry and recipient to
+// detect stale drafts.
 async function generate(id, body, actor, opts = {}) {
   const summary = ai.screenedSummary(body);
   if (!ai.config(opts.env).enabled) throw httpError(503,'AI replies are not enabled. Write the reply manually.');
@@ -94,6 +96,8 @@ async function review(id, draftId, body, actor) {
       [actor,'ai.reply.'+decision,draftId,{decision}]);
   });
 }
+// Only expose approved text to the email composer while the inquiry and recipient still match the
+// reviewed draft.
 async function emailDraft(id, draftId) {
   const current = await source(id);
   const {rows:[run]} = await getPool().query(

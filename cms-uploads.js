@@ -34,6 +34,8 @@ function pdfBytes(value) {
   return bytes;
 }
 
+// Replace or withdraw a stored photo through staff controls so public views can respect the
+// current media state.
 async function changePhoto(id, body, actor, withdraw) {
   const name = withdraw ? null : photoName(input(body.title, 'photo name', 120));
   const alt = withdraw ? null : input(body.alt, 'photo description', 250);
@@ -176,6 +178,8 @@ function registerCmsUploads(app, send) {
   }));
 }
 
+// Use the public publication check for public URLs. Staff preview can retrieve an unpublished
+// PDF.
 async function sendPdf(req, res, published) {
   const id = uuid(req.params.id);
   const { rows: [row] } = await getPool().query(`SELECT pdf FROM accountability_pdf d WHERE item_id=$1

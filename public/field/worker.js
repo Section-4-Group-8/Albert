@@ -15,6 +15,8 @@ self.addEventListener('activate', event => {
     .filter(key => key.startsWith('srca-field-shell-') && key !== version).map(key => caches.delete(key))))
     .then(() => self.clients.claim()));
 });
+// Serve the cached workspace shell for field navigation. API requests continue to use the
+// network.
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
@@ -24,6 +26,8 @@ self.addEventListener('fetch', event => {
     event.respondWith(caches.match(url.pathname).then(asset => asset || fetch(event.request)));
   }
 });
+// Run the shared upload queue and tell open field pages to refresh their status when entries
+// change.
 self.addEventListener('sync', event => {
   if (event.tag !== 'srca-field-entries') return;
   event.waitUntil(fieldStore.sync().then(async changed => {

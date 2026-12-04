@@ -1,7 +1,11 @@
 const { getPool } = require('./db');
 const { mediaUrl } = require('./site-data');
 
+// Combine published visit and CRM locations. Headcounts and service totals are scoped to the
+// initiative, so multiple pins for it share the same figures.
 module.exports = async function getImpactLocations(type = null, initiativeId = null) {
+  // Prefer the CRM pin for duplicate locations and prefer profile photos in the gallery.
+  // Use the latest headcount as a snapshot and sum people served across published visits.
   const { rows } = await getPool().query(`
     WITH recorded_locations AS (
       SELECT m.id::text, f.initiative_id, m.type, m.name, m.place, m.latitude, m.longitude, m.description,

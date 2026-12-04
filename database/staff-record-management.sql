@@ -60,6 +60,7 @@ FROM project_profile p
 JOIN initiative i USING (initiative_id)
 WHERE i.initiative_kind = 'project' AND p.crm_published AND i.crm_archived_at IS NULL;
 
+-- Resolve public map entries against active records and the revision selected for publication.
 CREATE OR REPLACE VIEW public_impact_locations AS
 SELECT fe.entry_id AS id,
        i.initiative_kind AS type,

@@ -198,6 +198,7 @@
     void loadResults();
   });
 
+  // Share pagination between the main list and record management. Ignore responses for older filters.
   async function loadResults() {
     const current = ++generation;
     const currentSection = section;

@@ -5,6 +5,8 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character =>
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[character]));
 
+// Keep all statements for a write on one PostgreSQL connection so they commit or roll back
+// together.
 async function transaction(work) {
   const client = await getPool().connect();
   let discardError;
@@ -115,6 +117,7 @@ function documents(section) {
   return paragraphs(section.content) + (links ? `<ul>${links}</ul>` : '');
 }
 
+// Each CMS marker encloses bundled copy. Replace it only when content exists for that section.
 function applySections(html, sections, renderers = {}, decorate) {
   return html.replace(/<!--cms:([\w-]+)-->([\s\S]*?)<!--\/cms-->/g, (_, key, original) => {
     const section = sections.get(key);
@@ -144,6 +147,7 @@ function impactStat(label, value, context) {
   </div>`;
 }
 
+// Read approved service totals and the latest published headcount for each reporting business.
 async function fieldResults(pillar = null) {
   const { rows: [result] } = await getPool().query(`
     SELECT s.people_served, s.observed_through::text, e.employees, e.reported_through::text
@@ -165,6 +169,8 @@ async function fieldResults(pillar = null) {
   </section>`;
 }
 
+// A published visit can associate its initiative with more than one pillar. EXISTS keeps each
+// initiative listed once.
 async function pillarInitiatives(pillar) {
   const { rows } = await getPool().query(`
     SELECT i.name, i.initiative_kind, b.initiative_id AS business_id,

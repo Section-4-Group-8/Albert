@@ -19,6 +19,8 @@ const project = {
   )) AS is_public`,
 };
 
+// Business and project CRUD share the same operations through descriptors for their profile
+// fields and tables.
 function profileFields(type) {
   return `i.initiative_id, i.name, p.started_on::text, p.description, p.${type.progress},
     p.map_place, p.map_latitude, p.map_longitude, COALESCE(p.crm_published, false) AS crm_published,
@@ -193,6 +195,8 @@ async function save(type, id, body, actorId) {
       await client.query(`INSERT INTO business_photo_upload (upload_id, photo_name, alt_text, jpeg, uploaded_by)
         VALUES ($1,$2,$3,$4,$5)`, [photo.id, photo.name, photo.alt, photo.jpeg, actorId]);
     }
+    // Write the selected and newly uploaded photos in display order within the profile
+    // transaction.
     const attached = [...keys.map(key => byKey.get(key)), ...uploads.map(photo => ({ upload_id: photo.id }))];
     await client.query(`DELETE FROM ${type.gallery} WHERE initiative_id = $1`, [id]);
     await client.query(`INSERT INTO ${type.gallery} (initiative_id, position, item_id, upload_id)

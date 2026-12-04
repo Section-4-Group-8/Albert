@@ -31,6 +31,8 @@ const permissions = Object.freeze({
   'audit.read': ['admin'],
 });
 
+// Routes use named permissions so role rules can be shared by the admin portal, CRM, and field
+// app.
 function can(staff, permission) {
   return Object.hasOwn(permissions, permission)
     && permissions[permission].includes(staff?.role);
@@ -44,6 +46,8 @@ function requirePermission(permission) {
   };
 }
 
+// A recorder ID scopes visit queries to the signed-in staff member. A null value allows the full
+// list.
 function visitRecorder(staff) {
   if (!can(staff, 'visits.read')) throw httpError(403, 'An authorized staff role is required.');
   // A missing field-staff id must never become an unrestricted SQL NULL filter.

@@ -1,6 +1,7 @@
 (() => {
   const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
+  // Prefer a machine-readable sort value or date so display formatting does not affect the order.
   function sortValue(row, index) {
     const cell = row.cells[index];
     return cell.dataset.sortValue ?? cell.querySelector('time[datetime]')?.dateTime ?? cell.textContent.trim();

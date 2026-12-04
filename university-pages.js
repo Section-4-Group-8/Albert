@@ -280,6 +280,8 @@ function applicationOverview(item, maySeeContacts) {
   </section>`;
 }
 
+// Register the public project board and application intake, the team workspace, and staff review
+// routes.
 function registerUniversityRoutes(app, { readView, renderPage, layout = readView('layout') }) {
   registerAuth(app);
   function send(res, title, body, assets = styles) {

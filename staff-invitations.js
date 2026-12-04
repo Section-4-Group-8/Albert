@@ -168,6 +168,8 @@ function makeInviter({ transact = transaction, provider = cognito, deliver = sen
     if (deliver === sendStaffEmail) staffMailSettings();
     const emailAttribute = ['--user-attributes', JSON.stringify([{ Name: 'email', Value: email }, { Name: 'email_verified', Value: 'true' }])];
 
+    // Link the Cognito identity to a staff record before emailing credentials. This also gives a
+    // failed delivery a record to retry.
     const shouldSend = await transact(async client => {
       const existing = await lockInvitation(client, email);
       if (existing) return canRetry(existing, role);
@@ -187,6 +189,8 @@ function makeInviter({ transact = transaction, provider = cognito, deliver = sen
     if (!shouldSend) return 'already-sent';
 
     return transact(async client => {
+      // Recheck the invitation while holding its lock so a concurrent request can see that
+      // delivery already finished.
       const record = await lockInvitation(client, email);
       if (!canRetry(record, role)) return 'already-sent';
       const profile = await provider('admin-get-user', record.cognito_username);

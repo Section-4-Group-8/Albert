@@ -45,6 +45,8 @@ function records(type) {
     LEFT JOIN site s USING (site_id)`;
 }
 
+// Preserve the kept profile, append missing gallery photos, and point visits and opportunities to
+// the kept initiative.
 async function mergeInitiatives(client, type, source, target) {
   const profile = type.kind + '_profile';
   const gallery = type.kind + '_photo';
@@ -65,6 +67,8 @@ async function mergeInitiatives(client, type, source, target) {
   await client.query('UPDATE opportunity SET initiative_id=$2 WHERE initiative_id=$1', [source, target]);
 }
 
+// Copy the source's selections and contact associations. The source inquiry stays in history as a
+// merged record.
 async function mergeInquiries(client, source, target) {
   for (const [table, key] of [['inquiry_pillar', 'pillar_code'], ['inquiry_support', 'support_code']]) {
     await client.query(`INSERT INTO ${table} (inquiry_id, ${key}) SELECT $2, ${key}
@@ -83,6 +87,7 @@ async function cancelInquiryMail(client, id) {
     AND receipt_text IS NULL AND sent_at IS NULL AND cancelled_at IS NULL`, [id]);
 }
 
+// Lock the source and target in ID order before moving associations or marking records archived.
 async function change(client, type, id, action, target, actorId) {
   if (id === target) throw httpError(400, 'Choose a different record to keep.');
   const { rows } = await client.query(`SELECT t.${type.key} AS id, t.${type.archived} AS archived_at, t.merged_into,

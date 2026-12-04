@@ -29,6 +29,7 @@ async function editor(client, id) {
   const { rows: [staff] } = await client.query('SELECT role FROM staff_user WHERE staff_id = $1 AND active', [id]);
   if (!can(staff, 'content.edit')) throw httpError(403, 'An active editor or administrator account is required.');
 }
+// Use transaction locks for section keys, including sections that have no database row yet.
 async function lockSections(client, slug, keys) {
   // Take every section lock in the same order before writing any page data.
   for (const key of [...keys].sort()) {
@@ -135,6 +136,8 @@ async function mediaLibrary(selectedIds) {
       AND (p.item_type <> 'photo' OR p.storage_key NOT LIKE 'visit-photo/%' OR live.item_id IS NOT NULL))
     ORDER BY (p.item_id = ANY($1::uuid[])) DESC, p.item_id LIMIT 200`, [selectedIds])).rows;
 }
+// Compare the editor's version IDs with current history before changing a draft or published
+// version.
 function unchanged(history, expectedLatest, expectedPublished = null) {
   if ((history[0]?.version_id || '0') !== token(expectedLatest)
       || (expectedPublished !== null && (history.find(v => v.status === 'published')?.version_id || '0') !== token(expectedPublished))) {
@@ -145,6 +148,8 @@ async function audit(client, staffId, action, sectionId, detail) {
   await client.query(`INSERT INTO audit_event (actor_id, action, resource_type, resource_key, change_detail)
     VALUES ($1, $2, 'page_section', $3, $4::jsonb)`, [staffId, action, String(sectionId), detail]);
 }
+// Save a new numbered version each time. Restoring history copies its text and attachments into a
+// new draft.
 async function createDraft(client, { page, section }, body, staffId, restoreId, expectedPublished = null) {
   const { slug } = page;
   const { key } = section;
@@ -195,6 +200,7 @@ async function savePage(page, changes, staffId) {
   return entries.length;
 }
 
+// Check that the current draft and its media can go live before replacing the published version.
 async function publishDraft(client, slug, section, versionId, body, staffId) {
   const row = await sectionRow(client, slug, section.key);
   if (!row) throw httpError(404, 'Content section not found.');
@@ -222,6 +228,8 @@ async function publish(slug, key, versionId, body, staffId) {
   });
 }
 
+// Publish the selected sections in one transaction so an invalid section prevents a partial page
+// update.
 async function publishPage(page, changes, staffId) {
   const entries = pageChanges(page, changes);
   await transaction(async client => {

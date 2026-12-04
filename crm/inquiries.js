@@ -19,6 +19,7 @@ async function saveSelections(client, inquiryId, data) {
   await client.query('INSERT INTO public.inquiry_support SELECT $1, unnest($2::text[])', [inquiryId, data.supports]);
 }
 
+// Queue an assignment notice alongside the CRM write for delivery by the mail worker.
 async function queueOwner(client, inquiryId, owner) {
   if (!owner) return;
   await client.query(
@@ -65,6 +66,7 @@ async function create(pool, data, ownerId, actor) {
   });
 }
 
+// Serialize CRM record selection for the same contact when inquiries arrive concurrently.
 async function lockContactRecord(client, contactId) {
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 2))', [String(contactId)]);
 }

@@ -105,6 +105,8 @@
     return data;
   }
 
+  // Debounce edits and cancel outdated requests so an older response cannot replace the current
+  // preview.
   function schedulePreview() {
     clearTimeout(timer);
     previewRequest?.abort();

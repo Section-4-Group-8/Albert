@@ -112,6 +112,8 @@
       : `<p class="crm-meta"><a href="/impact">View Impact Map</a>${item.crm_published ? '' : ' · Published through visit review'}</p>`}`;
   }
 
+  // Business and project editors share form and save behavior, with activity and profile fields
+  // chosen by record type.
   async function edit(type, id, helpers) {
     const { request, showDialog, textField, formFooter, bind, saved, tableDate } = helpers;
     const label = type === 'businesses' ? 'Business' : 'Project';

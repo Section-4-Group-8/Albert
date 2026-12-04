@@ -18,6 +18,7 @@
 #map-viewport { overflow: hidden; border-radius: inherit; cursor: grab; touch-action: none; }
 #map-viewport:active { cursor: grabbing; }
 #map-viewport:focus-visible { outline-offset: -4px; }
+/* Pointer events pass through the map layers for panning. The pin buttons opt back in. */
 #map-geography, #map-pins { pointer-events: none; }
 .map-land { fill: #b7d0ae; stroke: var(--green); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .map-pin-leader { fill: none; stroke: var(--ink); stroke-width: 1.5; }

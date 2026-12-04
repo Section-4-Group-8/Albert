@@ -42,6 +42,8 @@ function settings(staff = false) {
   };
 }
 
+// The board, staff portal, and field app use separate session cookies. Staff and field sign-in
+// share the staff Cognito configuration.
 function sessionFor(req, res, next, staff, name = staff ? staffCookieName : cookieName) {
   const config = settings(staff);
   const cookiePath = name === fieldCookieName ? '/field' : staff ? '/admin' : '/';
@@ -126,6 +128,7 @@ async function checkIdToken(token, nonce, config) {
   };
 }
 
+// Save the OAuth state, nonce, and PKCE verifier before sending the browser to Cognito.
 async function start(req, res, destination, config, promptForLogin = false) {
   const pending = { state: randomToken(), nonce: randomToken(), verifier: randomToken(), destination, expires: Date.now() + 600000 };
   req.session.login = pending;
@@ -164,6 +167,7 @@ async function callback(req, res, config, permission, keepRefreshToken = false) 
     const account = await findStaff(identity);
     if (!can(account, permission)) throw httpError(403, 'Use a verified email on an active staff invitation.');
   }
+  // Start a fresh session after confirming the identity and any required staff permission.
   await sessionCall(req, 'regenerate');
   req.session.identity = identity;
   if (keepRefreshToken && typeof tokens.refresh_token === 'string') {
@@ -188,6 +192,8 @@ function signedIn(req, res, next) {
   next();
 }
 
+// Read the current staff role and account status on protected requests so changes take effect on
+// existing sessions.
 async function findStaff(identity) {
   if (!identity?.email) return null;
   const { rows: [staff] } = await getPool().query(`
@@ -213,6 +219,8 @@ async function staffSignedIn(req, res, next, loginUrl, permission) {
 
 const adminOnly = requirePermission('staff.manage');
 
+// Refresh the field identity before it expires so a queued upload can continue under the same
+// account.
 async function refreshFieldIdentity(req) {
   const current = req.session.identity;
   if (current?.exp * 1000 > Date.now() + 60_000) return;

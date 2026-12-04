@@ -27,6 +27,7 @@ const defaultContact = JSON.stringify({ email: 'solomonriseandcare@gmail.com', p
   postalAddress: ['Solomon Rise & Care Association', 'PO Box 739', 'Honiara, Solomon Islands'] });
 pages.find(p => p.slug === 'contact').sections.find(s => s.type === 'contact').defaultContent = defaultContact;
 
+// Combine the fixed site page definitions with editable sections for business profiles.
 async function pageCatalog(client) {
   const { rows } = await client.query(`SELECT i.initiative_id, i.name, b.description, b.sustainability_progress, b.started_on::text
     FROM initiative i JOIN business_profile b USING (initiative_id)

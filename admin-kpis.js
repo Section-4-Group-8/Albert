@@ -7,6 +7,7 @@ const calendar = new Intl.DateTimeFormat('en-SB', {
   year: 'numeric', month: 'numeric', timeZone: 'Pacific/Guadalcanal',
 });
 
+// Fill missing month buckets so charts preserve the calendar timeline when there was no activity.
 function recentMonths(buckets) {
   const now = Object.fromEntries(calendar.formatToParts(new Date()).map(({ type, value }) => [type, value]));
   const counts = new Map(buckets.map(({ bucket, count }) => [bucket, count]));

@@ -270,6 +270,7 @@ async function insertMilestone(client, id, number, milestone, currency) {
   return item.milestone_id;
 }
 
+// Lock the submitted application and check its latest review before scoring or deciding it.
 async function lockSubmitted(client, id, expectedReview) {
   const { rows: [application] } = await client.query(
     'SELECT opportunity_id, status FROM application WHERE application_id=$1 FOR UPDATE', [id]
@@ -315,6 +316,7 @@ async function scoreApplication(id, staffId, body) {
   });
 }
 
+// Approval saves the initial funding amount and first milestone together with the decision.
 async function recordReview(id, staffId, body) {
   const decision = body.decision;
   if (!['approved', 'rejected'].includes(decision)) throw httpError(400, 'Choose a review decision.');
@@ -468,6 +470,8 @@ async function acceptReport(id, milestoneId, staffId, body) {
   });
 }
 
+// Record funding against an accepted report and the balance the reviewer saw. The database also
+// enforces the milestone cap.
 async function recordRelease(id, milestoneId, staffId, body) {
   const amount = decimal(body.amount, 'release amount');
   const expected = decimal(body.released, 'previously released amount');

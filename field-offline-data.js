@@ -143,6 +143,8 @@ function readEntry(body) {
   };
 }
 
+// A client can retry the same chunk after losing the response. Accept it only if the saved bytes
+// match.
 async function uploadPart(staffId, rawId, rawPart, bytes) {
   const id = uuid(rawId, 'photo');
   if (!/^[0-3]$/.test(rawPart) || !Buffer.isBuffer(bytes) || !bytes.length || bytes.length > segmentSize) {
@@ -164,6 +166,7 @@ async function uploadPart(staffId, rawId, rawPart, bytes) {
 
 async function addPhoto(db, actor, entry, photo) {
   const id = photo.reuse ? randomUUID() : photo.id;
+  // An edited revision can carry forward a photo and its consent from the base revision.
   if (photo.reuse) {
     const { rows: [source] } = await db.query(
       `SELECT p.alt_text,p.identifiable_people_present,p.consent_review_complete,p.original_photo_id,v.jpeg
@@ -194,6 +197,7 @@ async function addPhoto(db, actor, entry, photo) {
       (index < rows.length - 1 && row.bytes.length !== segmentSize))) {
     throw httpError(409, 'Some photo parts are missing. Retry sync to upload them again.');
   }
+  // Only assemble the photo after verifying that every expected chunk arrived in order.
   const jpeg = Buffer.concat(rows.map(row => row.bytes));
   if (jpeg.length > 250000) throw httpError(400, 'This photo is still over 250 KB. Remove it and add it again to compress it.');
   if (!validVisitJpeg(jpeg)) throw httpError(400, 'The phone created a JPEG SRCA could not verify. Edit this entry and add the photo again.');
@@ -227,6 +231,8 @@ async function syncEntry(actor, raw) {
       `SELECT r.entry_id, r.author_id, r.field_sync_digest, r.field_sync_state, f.recorder_id
         FROM entry_revision r JOIN field_entry f USING (entry_id) WHERE r.revision_id=$1`, [entry.revision]
     );
+    // Return the original sync result for an identical retry, even after the upload chunks have
+    // been consumed.
     if (old) {
       if (actor.role !== 'admin' && old.recorder_id !== actor.staff_id) throw httpError(404, 'Field entry not found.');
       if (old.entry_id !== entry.entry || old.author_id !== actor.staff_id || old.field_sync_digest !== digest) {
@@ -248,6 +254,8 @@ async function syncEntry(actor, raw) {
       const { rows: [current] } = await db.query(
         `SELECT r.revision_id FROM field_entry f JOIN LATERAL (${latest}) r ON true WHERE f.entry_id=$1`, [entry.entry]
       );
+      // Keep a stale offline edit as a conflict for a reviewer instead of overwriting the current
+      // revision.
       if (current?.revision_id !== entry.base) {
         if (existing.entry_type !== entry.type || String(existing.initiative_id) !== String(entry.initiative)) {
           throw httpError(409, 'This entry changed after you opened it. Reload it before changing its project or type.');

@@ -28,6 +28,8 @@ const editCrm = requirePermission('crm.manage');
 const deleteCrm = requirePermission('crm.delete');
 const privateDetails = req => can(req.staff, 'inquiries.read');
 
+// Strip fields that require private-data access before returning CRM results to a restricted
+// role.
 function redactInquiry(item) {
   const { inquiry_id, inquiry_type, submitted_at, status, needs_response, pillars, supports, opportunity_title, university_project } = item;
   return { inquiry_id, name: 'Inquiry #' + inquiry_id, inquiry_type, submitted_at, status, needs_response, pillars,
@@ -58,6 +60,7 @@ function checkApiCsrf(req, res, next) {
   return checkCsrf(req, res, next);
 }
 
+// Mount the staff CRM workspace and its API, which checks permissions for each operation.
 function registerCrmRoutes(app, route, send) {
   app.get(route, staffAccess, readCrm, (req, res) => send(req, res, body, assets));
   const api = Router();

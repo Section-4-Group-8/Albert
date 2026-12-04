@@ -121,6 +121,7 @@ function workspace(req, pages, page, models, library) {
   </div>`;
 }
 
+// Render the selected versions in the preview and omit attachments that are no longer cleared.
 function savedSections(models) {
   return new Map(models.filter(model => model.selected).map(model => [
     model.section.key, { content: model.selected.content, assets: model.assets.filter(asset => asset.cleared) },

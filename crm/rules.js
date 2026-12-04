@@ -111,6 +111,7 @@ async function transaction(pool, operation) {
   }
 }
 
+// Use a PostgreSQL counter so all app instances share the same rate limit for the current window.
 async function rateLimit(pool, namespace, value, cap, minutes) {
   const hash = createHash('sha256').update(namespace + '\0' + value).digest('hex');
   const { rows } = await pool.query(

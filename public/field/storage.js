@@ -1,3 +1,4 @@
+// The workspace and service worker share this IndexedDB queue and upload logic.
 ((root) => {
   const databaseName = 'srca-field';
   const maxPhotoBytes = 250000;
@@ -17,6 +18,7 @@
     });
     return database;
   }
+  // Resolve after the transaction commits so callers can report that a local write finished.
   async function access(store, mode, operation) {
     const db = await open();
     return new Promise((resolve, reject) => {
@@ -101,6 +103,8 @@
     return bytes;
   }
 
+  // Resume at the saved chunk index. Submit the visit revision after all its new photos are
+  // staged.
   async function transfer(owner, csrf, entry) {
     const chunkSize = 65536;
     const files = new Map();
@@ -142,6 +146,7 @@
       title:entry.title, savedAt:Date.now() });
   }
 
+  // Check the server session against the local owner before sending any queued entries.
   async function runSync() {
     const owner = await getDevice('owner');
     if (!owner) return;
@@ -171,6 +176,7 @@
     }
     return changed;
   }
+  // Use a browser lock when available to coordinate sync between tabs and the service worker.
   function sync() {
     return root.navigator?.locks ? root.navigator.locks.request('srca-field-sync', runSync) : runSync();
   }

@@ -88,6 +88,8 @@ function fitMap() {
   draw();
 }
 
+// Move crowded markers apart on screen. Leader lines can still point to their original map
+// coordinates.
 function pinPosition(x, y, width, height, placed) {
   const inside = (x, y) => ({ x: Math.max(18, Math.min(width - 18, x)), y: Math.max(18, Math.min(height - 18, y)) });
   const available = point => placed.every(other => Math.hypot(point.x - other.x, point.y - other.y) >= 30);
@@ -147,6 +149,8 @@ function zoomBy(factor, x = viewport.clientWidth / 2, y = viewport.clientHeight 
   updateCamera();
 }
 
+// Keep the map marker, selector, directory, and details panel in sync through one selection
+// state.
 function showLocation(location, center = false) {
   selectedId = location?.id;
   detail.hidden = !location;

@@ -328,6 +328,8 @@ async function saveVisit(body, staffId) {
   });
 }
 
+// Check the revision and prior review from the form under a row lock to catch a decision made on
+// stale data.
 async function reviewVisit(id, body, staffId) {
   const { decision, revision_id: revisionId, review_id: reviewId } = body;
   if (!Object.hasOwn(visitStatuses, decision) || !isVisitId(revisionId)
@@ -350,6 +352,8 @@ async function reviewVisit(id, body, staffId) {
     }
     if (current.status === decision && (decision !== 'approved' || current.public_revision_id === revisionId)) return;
     await client.query('INSERT INTO entry_review (revision_id, reviewer_id, decision) VALUES ($1, $2, $3)', [revisionId, staffId, decision]);
+    // The public site follows the explicit revision pointer. A decision on a newer revision can
+    // leave an older approved revision public.
     if (decision === 'approved' || current.public_revision_id === revisionId) {
       const publicRevision = decision === 'approved' ? revisionId : null;
       await client.query('UPDATE field_entry SET public_revision_id = $2 WHERE entry_id = $1', [id, publicRevision]);
@@ -374,6 +378,8 @@ async function readPhoto(id, staff) {
   return photo.jpeg;
 }
 
+// Withdraw all copies of the original photo on this entry, including copies carried into later
+// revisions.
 async function withdrawPhoto(entryId, itemId, staffId) {
   await transaction(async client => {
     await client.query('SELECT entry_id FROM field_entry WHERE entry_id=$1 FOR UPDATE', [entryId]);
@@ -412,6 +418,7 @@ async function listConflicts(id) {
   return rows;
 }
 
+// A promoted conflict becomes the current revision for review. The public revision stays in place.
 async function resolveConflict(entryId, revisionId, keep, staffId) {
   if (!isVisitId(revisionId) || !['current','incoming'].includes(keep)) {
     throw httpError(400, 'Choose one of the recorded versions.');

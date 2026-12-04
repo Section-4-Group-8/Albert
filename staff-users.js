@@ -67,6 +67,8 @@ async function makeAccountChange(rawId, body, actorId, { transact = transaction,
       await recordAudit(client, actorId, 'staff_role_changed', 'staff_user', id, { from: account.role, to: role });
       return 'role';
     }
+    // Keep the local staff row for history and revoke its access even if disabling Cognito has to
+    // be retried.
     if (action === 'delete') {
       if (account.active) {
         await client.query('UPDATE staff_user SET active=false WHERE staff_id=$1', [id]);
@@ -83,6 +85,8 @@ async function makeAccountChange(rawId, body, actorId, { transact = transaction,
 
     const identity = await linkedIdentity(provider, account);
     if (!identity.enabled) throw httpError(409, 'This account is disabled in Cognito.');
+    // Invalidate Cognito sessions and record the cutoff used to reject older app sessions during
+    // recovery.
     await provider('admin-user-global-sign-out', identity.username);
     await client.query(`UPDATE staff_user SET credentials_reset_at=date_trunc('second', clock_timestamp()) + interval '1 second'
       WHERE staff_id=$1`, [id]);

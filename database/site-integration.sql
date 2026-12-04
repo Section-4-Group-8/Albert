@@ -39,6 +39,7 @@ WHERE i.initiative_kind = 'business'
        OR EXISTS (SELECT 1 FROM public_section_version p
                   WHERE p.slug = 'business-' || i.initiative_id AND p.section_key = 'profile'));
 
+-- Aggregate published service reports into a site-wide total and per-pillar totals.
 CREATE OR REPLACE VIEW public_service_results AS
 WITH published AS (
     SELECT r.revision_id, r.observed_on, m.people_served
@@ -54,6 +55,8 @@ FROM published r
 JOIN entry_revision_pillar p USING (revision_id)
 GROUP BY p.pillar_code;
 
+-- Use the latest published headcount per initiative so recurring reports do not count the same
+-- headcount repeatedly.
 CREATE OR REPLACE VIEW public_employment_results AS
 SELECT sum(latest.employees) AS employees, max(latest.reporting_month) AS reported_through
 FROM initiative i

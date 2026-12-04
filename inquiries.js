@@ -96,6 +96,7 @@ function checkPublicFormOrigin(req) {
   }
 }
 
+// Both public inquiry forms use the same request checks and database intake.
 async function submitPublicInquiry(req, options) {
   checkPublicFormOrigin(req);
   await saveInquiry(req.body ?? {}, req.ip, options);
@@ -152,6 +153,8 @@ async function saveInquiry(body, ip, { universityProject = false } = {}) {
       }
       return;
     }
+    // Serialize matching submissions even if two copies of the form generated different
+    // submission keys.
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1::text, 3))', [requestHash]);
     // Keep intake protection active independently of notification delivery.
     await rateLimit(client, 'intake-ip', ip || 'unknown', 20, 60);
@@ -179,6 +182,8 @@ async function saveInquiry(body, ip, { universityProject = false } = {}) {
       project = rows[0];
       if (!project) throw httpError(409, 'This project is no longer accepting inquiries. Choose another project or send a general inquiry.');
     }
+    // General inquiries can reuse the contact's CRM record. University project inquiries get
+    // their own record.
     const contactId = await findOrCreateContact(client, { name, email, phone });
     await crm.lockContactRecord(client, contactId);
     const existing = universityProject ? null : await crm.latestRecord(client, contactId);
@@ -200,6 +205,8 @@ async function saveInquiry(body, ip, { universityProject = false } = {}) {
     await client.query('INSERT INTO inquiry_pillar SELECT $1, unnest($2::text[])', [inquiryId, pillars]);
     await client.query('INSERT INTO inquiry_support SELECT $1, unnest($2::text[])', [inquiryId, support]);
     await client.query('INSERT INTO public.inquiry_submission(submission_key,request_hash,inquiry_id) VALUES($1,$2,$3)', [submission,requestHash,inquiryId]);
+    // Save the receipt in the same transaction as the inquiry so the mail worker only sees
+    // committed submissions.
     if (universityProject) {
       const { rows: labels } = await client.query(
         'SELECT label FROM pillar WHERE pillar_code=ANY($1::text[]) ORDER BY label', [pillars]

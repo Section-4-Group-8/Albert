@@ -67,6 +67,8 @@
     return 'Sync paused. Your unsent entries are still on this phone.';
   }
 
+  // Cache only the signed-in user's records for offline use, even when the online view includes
+  // other recorders.
   async function refreshContext() {
     const currentOwner = owner;
     const data = await store.api('bootstrap');
@@ -79,6 +81,8 @@
     return data;
   }
 
+  // Use saved context when offline or reconnecting. An explicit permission denial clears the
+  // cached context.
   async function getContext() {
     const previous = await store.getDevice('owner');
     canDeleteRemote = false;
@@ -360,6 +364,7 @@
         })),
       })),
     };
+    // Queue local saves in order so an earlier snapshot cannot finish after a newer one.
     const save = writes.catch(() => {}).then(() => store.save(data));
     writes = save;
     save.then(() => {

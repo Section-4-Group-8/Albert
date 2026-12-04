@@ -62,6 +62,7 @@ function auditTimezone(value) {
   return value;
 }
 
+// Wrap staff tools in the shared portal layout and show navigation according to the current role.
 function staffPage(layout, req, title, body, tab, assets = '') {
   const staff = req.staff;
   const tabs = staff ? [
@@ -203,6 +204,8 @@ function signedEvidence(record) {
   return `<p>${h(record.consent_statement)}</p>${evidence}`;
 }
 
+// Show incoming offline revisions alongside the current revision so a reviewer can choose which
+// one to keep.
 function conflictReview(req, visit) {
   if (!canReview(req.staff) || !visit.conflicts?.length) return '';
   return `<section class="staff-panel staff-stack"><h2>Conflicting offline edits</h2>
@@ -531,6 +534,8 @@ function registerAdminRoutes(app, layout) {
       send(req, res, 'Log a visit', visitForm(req, await visits.visitOptions(), error.message), visitList);
     }
   });
+  // The admin visit form uses these endpoints to submit its local queue under the current staff
+  // session.
   app.get(portal + '/api/visits/session', staffAccess, requireCreator, (req, res) => {
     res.set('Cache-Control', 'no-store').json({
       csrf: req.session.csrf,

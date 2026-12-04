@@ -1,3 +1,4 @@
+// Express entry point for the public site, staff portal, and field app.
 const express = require('express');
 const path = require('node:path');
 const { existsSync, readFileSync } = require('node:fs');
@@ -31,6 +32,7 @@ if (process.env.SRCA_TRUST_PROXY_HOPS) {
   if (!Number.isInteger(hops) || hops < 1) throw new Error('SRCA_TRUST_PROXY_HOPS must be a positive integer.');
   app.set('trust proxy', hops);
 }
+// Admin visit creation sets its own form size limit because the form can include photos.
 const parseForm = express.urlencoded({ extended: false, limit: '48kb' });
 app.use((req, res, next) => {
   if (req.method === 'POST' && /^\/admin\/visits\/?$/i.test(req.path)) return next();
@@ -98,6 +100,7 @@ function contactInfo(content) {
   return { email, phones, office: address(info.officeAddress), mail: address(info.postalAddress) };
 }
 
+// Use the same renderer for public pages and CMS previews so editors see the actual page layout.
 async function editorialPage(slug, html, { results = false, pillar = null, contact = false, preview } = {}) {
   try {
     const pillarLabels = slug === 'work' || slug === 'home' ? getPool().query('SELECT pillar_code, label FROM pillar') : { rows: [] };
@@ -140,6 +143,7 @@ async function editorialPage(slug, html, { results = false, pillar = null, conta
         pillarNames.has(code) ? escapeHtml(pillarNames.get(code)) : original
       ));
   } catch (error) {
+    // Public pages can fall back to bundled copy. Preview errors need to reach the editor.
     if (preview) throw error;
     logServerError(error, 'Published content temporarily unavailable:');
     return html;
@@ -257,6 +261,8 @@ registerAiTriage(app, layout);
 registerAiReplyRoutes(app, layout);
 registerUniversityRoutes(app, { readView, renderPage, layout });
 
+// Register the 404 and error handlers after every route so they can catch unmatched requests and
+// route failures.
 app.use((_req, _res, next) => next(httpError(404, 'Page not found.')));
 
 app.use((error, req, res, next) => {
