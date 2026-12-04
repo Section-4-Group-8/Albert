@@ -23,9 +23,15 @@ test('provider receives only approved summary and neutral owner metadata',async(
   }});
   assert.deepEqual(result,good); assert.equal(called,1);
 });
-test('disabled and invalid budgets never call a provider',async()=>{
-  for(const config of [{},{...env,SRCA_AI_ENABLED:'false'},{...env,SRCA_AI_BUDGET_USD:'NaN'}, {...env,SRCA_AI_BUDGET_USD:'2'}]){
+test('disabled AI and missing credentials never call a provider',async()=>{
+  for(const config of [{},{...env,SRCA_AI_ENABLED:'false'},{...env,GEMINI_API_KEY:''}]){
     await assert.rejects(ai.classify('Fictional data',owners,{env:config,fetch:()=>{throw Error('Should not be called')}}),{status:503});
+  }
+});
+test('legacy budget settings no longer disable classification or impose a dollar ceiling',async()=>{
+  for(const budget of [undefined,'0','0.01','2','NaN']){
+    const settings={...env,SRCA_AI_BUDGET_USD:budget};
+    assert.deepEqual(await ai.classify('Fictional education offer',owners,{env:settings,fetch:async()=>response(good)}),good);
   }
 });
 test('invalid enum, duplicated pillars, owner injection, extra keys, and incorrect booleans fail closed',()=>{
@@ -70,3 +76,4 @@ test('conflicting suggested type preselects the current type so ownership can st
 });
 
 test('spam or uncategorized inquiries can have no applicable pillar',()=>{assert.deepEqual(ai.validate({...good,type:'other',pillars:[],spam:true,owner:null},owners).pillars,[]);});
+

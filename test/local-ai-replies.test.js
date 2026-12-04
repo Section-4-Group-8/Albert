@@ -93,23 +93,24 @@ test('local PostgreSQL reply drafts: restricted grants, real review audit, share
       assert.equal(await count('ai_draft'),before);
       await setup.query("UPDATE inquiry SET message='Fictional offer to support school books.' WHERE inquiry_id=1");
     });
-    await t.test('classification and replies share the same per-staff hourly allowance',async()=>{
-      let called=false;
-      await assert.rejects(ai.generate('1',brief,'1',{env,fetch:async()=>{called=true;return fake();}}),{status:429});
-      assert.equal(called,false);
+    await t.test('reply drafts continue past the former shared per-staff hourly allowance',async()=>{
+      let calls=0;const attempts=await count('ai_triage_attempt');
+      for(let i=0;i<6;i++)await replies.generate('1',brief,'1',{env,fetch:async()=>{calls++;return fake();}});
+      assert.equal(calls,6);assert.equal(await count('ai_triage_attempt'),attempts+6);
     });
     await t.test('provider failures save no draft, send no mail, and keep the attempt reservation',async()=>{
       const before=await count('ai_draft'),attempts=await count('ai_triage_attempt');
       await assert.rejects(replies.generate('1',brief,'2',{env,fetch:async()=>{throw Error('private provider failure');}}),{status:503});
       assert.equal(await count('ai_draft'),before);assert.equal(await count('ai_triage_attempt'),attempts+1);
     });
-    await t.test('global budget blocks calls across both features and privacy failures do not consume attempts',async()=>{
+    await t.test('legacy budget does not block replies; privacy and disabled AI still prevent calls',async()=>{
       let called=false;
       const attempts=await count('ai_triage_attempt');
-      await assert.rejects(replies.generate('1',brief,'2',{env:{...env,SRCA_AI_BUDGET_USD:(attempts*.01).toFixed(2)},fetch:async()=>{called=true;return fake();}}),{status:429});
+      await replies.generate('1',brief,'2',{env:{...env,SRCA_AI_BUDGET_USD:'0'},fetch:async()=>{called=true;return fake();}});
+      assert.equal(called,true);called=false;
       await assert.rejects(replies.generate('1',{summary:'Unreviewed text'},'2',{env,fetch:fake}),{status:400});
       await assert.rejects(replies.generate('1',brief,'2',{env:{...env,SRCA_AI_ENABLED:'false'},fetch:fake}),{status:503});
-      assert.equal(await count('ai_triage_attempt'),attempts);assert.equal(called,false);
+      assert.equal(await count('ai_triage_attempt'),attempts+1);assert.equal(called,false);
     });
     await t.test('concurrent reviewers cannot both decide the same draft',async()=>{
       const draft=await replies.generate('1',brief,'2',{env,fetch:fake});
@@ -135,3 +136,4 @@ test('local PostgreSQL reply drafts: restricted grants, real review audit, share
     if(madeRole)await admin.query('DROP ROLE '+role);await admin.end();
   }
 });
+

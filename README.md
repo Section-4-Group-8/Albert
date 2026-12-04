@@ -124,7 +124,7 @@ Visitors can subscribe from the homepage or opt in on **Get Involved**. PostgreS
 
 The newsletter uses `NEWSLETTER_MAIL_FROM` when set and falls back to `CRM_MAIL_FROM`. Verify that sender in SES and include it in the instance profile's `ses:SendEmail` permission. Set `SRCA_SITE_ORIGIN` to the public HTTPS origin so recipients can load newsletter photos and unsubscribe.
 
-Admins and editors can open **Newsletter**, choose an inclusive visit date range, and review published visit facts and excerpts before sending them to Gemini. Staff notes are shown separately so editors can copy only details suitable for public use. The existing Gemini API key, staff AI switch, and shared budget apply. The model uses photo captions, and selected consent-cleared photos load from the public site when the email is opened. A period can include up to 25 visits and an issue can include up to four photos.
+Admins and editors can open **Newsletter**, choose an inclusive visit date range, and review published visit facts and excerpts before sending them to Gemini. Staff notes are shown separately so editors can copy only details suitable for public use. The existing Gemini API key and staff AI switch apply. App-level hourly/spending caps were removed with approval; provider quotas and charges still apply. The model uses photo captions, and selected consent-cleared photos load from the public site when the email is opened. A period can include up to 25 visits and an issue can include up to four photos.
 
 Review the saved preview before choosing **Send newsletter**. Delivery runs in the background and the draft shows counts for SES acceptance, opt-outs, failures, and uncertain outcomes. If acceptance is uncertain, check SES delivery telemetry before resending. Test with a controlled address in staging before sending to your live list.
 
@@ -160,7 +160,7 @@ In the Beanstalk environment, set application environment properties and attach 
 | `AWS_REGION`, `CRM_MAIL_FROM`, `STAFF_MAIL_FROM`, `STAFF_INVITATIONS_ENABLED` | SES region and authorized sender addresses. Use `true` to turn on staff invitations. See [email setup](#ses-and-staff-account-actions). |
 | `NEWSLETTER_MAIL_FROM` | Optional verified newsletter sender. Defaults to `CRM_MAIL_FROM`. |
 | `SRCA_MEDIA_BASE_URL` | Optional HTTPS directory for externally hosted, approved public media. Built-in assets and app-served database uploads use local routes. |
-| `SRCA_AI_ENABLED`, `SRCA_AI_BUDGET_USD`, `GEMINI_API_KEY` | Optional classification, reply drafts, and newsletter drafts. Set the flag to `true`, supply a server-side key, and use an approved shared budget greater than zero and at most `$1` under the current code. [AI setup and limits](docs/ai-inquiry-classification.md#provider-secrets-limits-and-outages) |
+| `SRCA_AI_ENABLED`, `GEMINI_API_KEY` | Optional classification, reply drafts, and newsletter drafts. Set the flag to `true` and supply a server-side key. Ongoing charges are approved; no app-level hourly/spending cap is enforced. The legacy `SRCA_AI_BUDGET_USD` setting is ignored. Provider quotas/billing still apply. [AI setup and limits](docs/ai-inquiry-classification.md#provider-secrets-limits-and-outages) |
 
 ## Build and upload the release ZIP
 
@@ -241,3 +241,4 @@ Admins post open problems and manage rubrics under **Admin → University Projec
 - [Website content, previews, and media consent](docs/website-cms.md)
 - [Public inquiry protection](docs/inquiry-submission-protection.md)
 - [AI classification](docs/ai-inquiry-classification.md) and [AI email drafts](docs/ai-draft-replies.md)
+

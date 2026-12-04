@@ -19,8 +19,8 @@ test('reply provider receives only an approved anonymized brief, bounded output,
   }});
   assert.deepEqual(result,good);assert.equal(calls,1);
 });
-test('disabled feature, invalid limits, malformed results, provider errors, refusals and timeouts fail without retry',async()=>{
-  for(const settings of [{},{...env,SRCA_AI_ENABLED:'false'},{...env,SRCA_AI_BUDGET_USD:'2'}]) {
+test('disabled feature, missing credentials, malformed results, provider errors, refusals and timeouts fail without retry',async()=>{
+  for(const settings of [{},{...env,SRCA_AI_ENABLED:'false'},{...env,GEMINI_API_KEY:''}]) {
     await assert.rejects(replies.compose('Fictional donor',{env:settings,fetch:()=>{throw Error('Must not call')}}),{status:503});
   }
   for(const fetch of [async()=>({ok:false}),async()=>{throw Error('private-provider-response')},
@@ -66,3 +66,4 @@ test('reply instructions retain the existing classification privacy requirement'
   assert.throws(()=>ai.screenedSummary({summary:'A donor offers books.'}),{status:400});
   assert.throws(()=>ai.screenedSummary({privacy:'yes',summary:'Contact personal@example.test for private details.'}),{status:400});
 });
+
