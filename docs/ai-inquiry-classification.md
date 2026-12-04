@@ -66,22 +66,23 @@ Required server-only settings:
 
 - `GEMINI_API_KEY`: use the team's approved secret mechanism; never Git/browser JS.
 - `SRCA_AI_ENABLED=true`: omitted/false disables calls.
-- `SRCA_AI_BUDGET_USD=1`: total reservation limit; default zero disables calls.
-  This release accepts a maximum of $1 until a deliberate code/budget review.
+- `SRCA_AI_BUDGET_USD` is a legacy setting and is no longer enforced.
+  On December 4, Luke approved removing the application spending cap and
+  five-attempts-per-hour restriction, accepting ongoing Gemini charges.
 
 Per request: summary <=1600 characters, encoded provider request <=20000 bytes,
 output <=700 tokens, minimal thinking, 15-second timeout, no tools, grounding,
 images, cached content, automatic retries, or redirect following.
-A persistent database attempt reserves $0.01 before each call, including failures;
-a global advisory lock enforces the total cap across processes. Each actor is
-also limited to five attempts per hour. The cap does not reset nightly or after
-restart. Do not delete/reset attempts to bypass the approved cumulative budget.
-This caps this workflow, not other teammates' usage of the same Google project.
+Each call still records an attempt, including failures, in the existing database
+history. Classification, reply drafts and newsletters no longer have an app-level
+hourly or cumulative spending cap. Google project quotas and billing still apply.
+Use provider billing controls to manage costs; set `SRCA_AI_ENABLED=false` to
+stop app AI calls. Existing attempt history is retained without deletion/reset.
 
 Standard text prices checked December 2, 2026: $0.30 per million input tokens and
-$2.50 per million output/thinking tokens. The conservative reservation covers the
-bounded request at those rates; recheck pricing before production use or model
-changes. Thirty evaluations reserve $0.30 maximum. Actual token estimates are in
+$2.50 per million output/thinking tokens. Recheck pricing before production use
+or model changes. The separate evaluation runner retains its own request cap;
+this change removes runtime limits only. Actual token estimates are in
 the evaluation report; free quota can reduce actual billed cost. Tax and unrelated
 account activity are not included. No AWS resources are created by this feature.
 
@@ -103,7 +104,7 @@ not applied to RDS in this work. Review actual existing grants and membership
 before using a restricted login. Tests exercise a NOLOGIN role with only the
 migration grants plus existing inquiry read/sequence grants.
 
-Keep AI disabled until migration, secrets, privacy review, and budget configuration
+Keep AI disabled until migration, secrets, privacy review, and billing approval
 are verified. Use existing authorized admin sessions for HTTPS acceptance. No
 security access or AWS settings were changed by this implementation.
 
@@ -139,3 +140,4 @@ References:
 - https://aistudio.google.com/docs/models/gemini-3.5-flash-lite
 - https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite
 - https://aistudio.google.com/docs/api-key
+
